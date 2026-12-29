@@ -27,7 +27,7 @@
 <link rel="modulepreload" href="lib/weather-map-layer-0.4.0/om-protocol.mjs">
 <link rel="modulepreload" href="lib/weather-map-layer-0.4.0/gpu.mjs">
 <link rel="modulepreload" href="lib/weather-map-layer-0.4.0/browser.mjs">
-<link rel="modulepreload" href="loader.js?v=65840c05">
+<link rel="modulepreload" href="loader.js?v=190befba">
 <link rel="preload" as="fetch" crossorigin href="lib/weather-map-layer-0.4.0/om_file_format.wasm">
 <style>
 /* Colours come from a surface chart: cold front blue, warm front red, occluded purple. They only
@@ -230,7 +230,7 @@ a{color:#9fc1ff}
 <div id="boot"><svg width="180" height="26" viewBox="0 0 180 26" aria-hidden="true"><path d="M0 18h90" stroke="#ff6152" stroke-width="3"/><path d="M90 18h90" stroke="#5c98ff" stroke-width="3"/><path d="M12 18a10 10 0 0 1 20 0zM48 18a10 10 0 0 1 20 0z" fill="#ff6152"/><path d="m104 18 10-13 10 13zM140 18l10-13 10 13z" fill="#5c98ff"/></svg><b>Millibar</b><p id="bootP">Getting the newest model run</p></div>
 
 <script type="module">
-import{makeLoader}from'./loader.js?v=65840c05';
+import{makeLoader}from'./loader.js?v=190befba';
 /* ───────── Where the data comes from ───────── */
 const S3='https://openmeteo.s3.amazonaws.com/data_spatial';           // model grids
 const NOAA='https://mapservices.weather.noaa.gov';                    // warnings, outlooks, hurricanes
@@ -366,7 +366,7 @@ const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<1?'just now':m<60?
 let toastT;const toast=(m,ms=3200)=>{$('toast').textContent=m;$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').classList.remove('on'),ms)};
 
 /* ───────── What the app remembers ───────── */
-const S={mode:'models',base:'models',model:store.get('model','gfs'),layer:store.get('layer','ptype'),units:store.get('units','us'),op:store.get('op',.82),flow:store.get('flow',!calm),iso:store.get('iso',false),globe:store.get('globe',false),smooth:store.get('smooth',false),ahead:store.get('ahead',true),hazModels:store.get('hazModels',false),
+const S={mode:'models',base:'models',model:store.get('model','gfs'),layer:store.get('layer','ptype'),units:store.get('units','us'),op:store.get('op',.82),flow:store.get('flow',!calm),iso:store.get('iso',false),globe:store.get('globe',false),smooth:store.get('smooth',false),ahead:store.get('ahead','fast'),hazModels:store.get('hazModels',false),
  radar:store.get('radar','us'),site:null,prod:'N0B',sat:store.get('sat','geo'),place:store.get('place',null),
  hz:store.get('hz',{wwa:true,spc:false,md:false,lsr:false,wssi:false,nhc:false}),spcDay:1,spcKind:'cat',wssiDay:1,cmp:'temp',cmpModel:'gfs',tab:'fc'};
 if(!M[S.model])S.model='gfs';if(!L[S.layer])S.layer='ptype';
@@ -424,7 +424,7 @@ function ramp(st,n=16){const bp=[],co=[];for(let i=0;i<st.length;i++){const[a,c,
 /* Totals: read every step from the run start and add them up, remembering the running sum. */
 const sums=new Map();
 function addReader(reader){
-  fast=makeLoader({OM,rd:reader,metas,rules,cap:small?2e8:6e8});const read=fast.read,stock=reader.readVariable.bind(reader);
+  fast=makeLoader({OM,rd:reader,metas,rules,cap:small?2e8:6e8,gap:()=>S.ahead==='fast'?65536:12288});const read=fast.read,stock=reader.readVariable.bind(reader);
   const one=(url,v,r,sig,ctx)=>read(url,v,r,sig,ctx).catch(e=>{if(e.name==='AbortError'||sig?.aborted||e.gone)throw e;console.warn('fast read failed',e);return stock(url,v,r,sig,ctx)});
   reader.readVariable=async(url,v,ranges,signal,ctx)=>{
     if(!v.startsWith('tot_'))return one(url,v,ranges,signal,ctx);
@@ -449,7 +449,7 @@ const run={id:0,ok:new Set(),n:0,key:''};
 const loaded=i=>run.ok.has(i);
 /* Newest pass first: every 6th hour across the run, then the gaps, always starting near the hour on screen. */
 async function loadRun(){
-  const list=plan(T.i).out;if(!list.length||!S.ahead||S.base!=='models')return;
+  const list=plan(T.i).out;if(!list.length||S.ahead==='off'||S.base!=='models')return;
   const k=[S.model,S.layer,S.smooth,list.map(q=>q.m.dom+q.m.ref+JSON.stringify(fast.last[q.m.dom]?.ranges)).join()].join('|');if(k===run.key)return;
   const id=++run.id,dead=()=>run.id!==id;run.key=k;run.ok=new Set();const all=[];for(let i=T.min;i<T.times.length;i++)all.push(i);run.n=all.length;
   const coarse=all.length>60?6:1,near=T.i,rank=i=>(Math.abs(i-near)<=3?0:(T.times[i]-T.times[0])/36e5%coarse===0?1:Math.abs(i-near)<=48?2:3);
@@ -469,7 +469,7 @@ function clock(note){
   if(t==null){b.textContent=note&&T.note!==note?b.textContent==='\u00a0'?'Loading':b.textContent:'Waiting for data';sm.textContent=note||T.note||'';return}
   b.textContent=T.kind==='model'?`${wd(t)}, ${md(t)}, ${hm(t)}`:`${wd(t)}, ${hmm(t)}`;
   if(!note){const d=(t-Date.now())/36e5;
-    if(T.kind==='model')note=(run.n&&run.ok.size<run.n&&S.ahead&&run.key?`Loading the run, ${Math.round(run.ok.size/run.n*100)}%. `:'')+(Math.abs(d)<.75?'About now':d<0?`${Math.round(-d)} h ago`:d<48?`In ${Math.round(d)} h`:`In ${(d/24).toFixed(1).replace('.0','')} days`);
+    if(T.kind==='model')note=(run.n&&run.ok.size<run.n&&S.ahead!=='off'&&run.key?`Loading the run, ${Math.round(run.ok.size/run.n*100)}%. `:'')+(Math.abs(d)<.75?'About now':d<0?`${Math.round(-d)} h ago`:d<48?`In ${Math.round(d)} h`:`In ${(d/24).toFixed(1).replace('.0','')} days`);
     else note=T.i===T.times.length-1?`Newest picture, ${ago(t)}`:ago(t)[0].toUpperCase()+ago(t).slice(1)}
   sm.textContent=note;$('seek').setAttribute('aria-valuetext',b.textContent);
 }
@@ -479,7 +479,7 @@ function busy(on,note){$('play').classList.toggle('busy',on);if(on&&note)clock(n
 /* The time line is drawn like a front on a weather map: warm front for what has played, cold front for what's next. */
 function front(){
   const el=$('front'),W=el.clientWidth,H=50;if(!W)return;el.replaceChildren();el.setAttribute('viewBox',`0 0 ${W} ${H}`);
-  const n=T.times.length;if(n<2){el.append(s('path',{d:`M9 24H${W-9}`,stroke:'var(--line)','stroke-width':3,'stroke-linecap':'round'}));return}const t0=T.times[T.min],t1=T.times[n-1],pad=9,X=t=>pad+(W-2*pad)*(t-t0)/(t1-t0),y=24,cx=X(T.times[T.i]),all=T.kind!=='model'||!S.ahead||(run.n>0&&run.ok.size>=run.n);
+  const n=T.times.length;if(n<2){el.append(s('path',{d:`M9 24H${W-9}`,stroke:'var(--line)','stroke-width':3,'stroke-linecap':'round'}));return}const t0=T.times[T.min],t1=T.times[n-1],pad=9,X=t=>pad+(W-2*pad)*(t-t0)/(t1-t0),y=24,cx=X(T.times[T.i]),all=T.kind!=='model'||S.ahead==='off'||(run.n>0&&run.ok.size>=run.n);
   const st=30,r=7;
   el.append(s('path',{d:`M${pad} ${y}H${cx}`,stroke:'var(--warm)','stroke-width':3,'stroke-linecap':'round'}),s('path',{d:`M${cx} ${y}H${W-pad}`,stroke:all?'var(--cold)':'var(--line)','stroke-width':3,'stroke-linecap':'round'}));
   if(!all){let d='';for(const i of run.ok){if(i<=T.i)continue;const a=X(i>0?(T.times[i]+T.times[i-1])/2:T.times[i]),b=X(i<n-1?(T.times[i]+T.times[i+1])/2:T.times[i]);d+=`M${Math.max(cx,a).toFixed(1)} ${y}H${b.toFixed(1)}`}if(d)el.append(s('path',{d,stroke:'var(--cold)','stroke-width':3}))}
@@ -699,7 +699,7 @@ function optSheet(){const re=()=>optSheet();
   const r=(t,sub,ctl)=>h('div',{class:'row'},h('span',{class:'m'},h('b',{},t),sub&&h('small',{},sub)),ctl);
   sheet('opt','Map options',segm([['us','°F, mph, inches'],['si','°C, km/h, cm']],S.units,v=>{keep('units',v);re();legend();if(S.place)delete fcCache.k}),
    h('h3',{},'Model map'),h('div',{class:'row'},h('label',{class:'m'},h('b',{},'Color strength'),h('input',{type:'range',class:'op',min:20,max:100,value:S.op*100,on:{input:e=>{keep('op',e.target.value/100);pool.forEach(p=>p.setOpacity(S.op));map.triggerRepaint()}}}))),
-   r('Smooth colors','Blends the model’s squares and the hours between them. Off shows the raw model.',tgl(S.smooth,v=>{keep('smooth',v);run.key='';if(S.base==='models')draw().then(loadRun);else{frames.clear();S.base==='radar'?useRadar():useSat()}},'Smooth colors')),r('Load the whole run','Gets every hour ready at once. Uses more data.',tgl(S.ahead,v=>{keep('ahead',v);run.id++;run.key='';run.ok=new Set();front();clock();if(v)loadRun()},'Load the whole run')),
+   r('Smooth colors','Blends the model’s squares and the hours between them. Off shows the raw model.',tgl(S.smooth,v=>{keep('smooth',v);run.key='';if(S.base==='models')draw().then(loadRun);else{frames.clear();S.base==='radar'?useRadar():useSat()}},'Smooth colors')),h('div',{class:'row'},h('span',{class:'m'},h('b',{},'Load the whole run'),h('small',{},{fast:'Every hour is ready right away. A long run like GFS can use 100 to 350 MB, so Wi-Fi is best.',lite:'Same maps for much less data. Good on cellular, but long runs take longer to fill in.',off:'Loads one hour at a time as you move.'}[S.ahead]),segm([['fast','Fast'],['lite','Less data'],['off','Off']],S.ahead,v=>{keep('ahead',v);run.id++;run.key='';run.ok=new Set();re();front();clock();if(v!=='off')loadRun()}))),
    r('Moving wind','Shown on wind, jet stream and waves',tgl(S.flow,v=>{keep('flow',v);draw()},'Moving wind')),r('Pressure lines','Draws highs and lows over any layer',tgl(S.iso,v=>{keep('iso',v);draw()},'Pressure lines')),
    r('Storm layers on model maps','Shows warnings on top of the model',tgl(S.hazModels,v=>{keep('hazModels',v);showHz()},'Storm layers on model maps')),r('Globe',null,tgl(S.globe,v=>{keep('globe',v);map.setProjection({type:v?'globe':'mercator'});draw()},'Globe')),
    h('h3',{},'Where the data comes from'),h('p',{class:'dimt'},'Model grids and forecasts: ',lk('https://open-meteo.com/','Open-Meteo'),' (CC BY 4.0), from NOAA, ECMWF, DWD, Environment Canada, the UK Met Office, Météo-France, JMA, CMA and others. Radar and storm reports: ',lk('https://mesonet.agron.iastate.edu/','Iowa Environmental Mesonet'),' and ',lk('https://www.rainviewer.com/','RainViewer'),'. Satellite: ',lk('https://earthdata.nasa.gov/gibs','NASA GIBS'),'. Warnings, outlooks and hurricanes: ',lk('https://www.weather.gov/','National Weather Service'),'. Base map: ',lk('https://openfreemap.org/','OpenFreeMap'),', ',lk('https://www.openstreetmap.org/copyright','OpenStreetMap'),'.'),

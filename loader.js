@@ -36,13 +36,13 @@ class ModelFile{
   isCached(a,n){return!!this.hit(a,n)}
   async getBytes(a,n){this.note(a,n);if(!this.hit(a,n)){this.missed=true;await this.load(a-1024,a+n+8192,this.dead)}return this.hit(a,n)??(await this.load(a,a+n),this.hit(a,n))}
   async collectPrefetchRanges(list){const r=list.filter(x=>!this.hit(x.offset,x.size)).sort((x,y)=>x.offset-y.offset),m=[];
-    for(const x of r){const e=x.offset+x.size,q=m.at(-1);if(q&&x.offset-q.b<this.gap&&e-q.a<3e6){q.b=Math.max(q.b,e);q.l.push(x)}else m.push({a:x.offset,b:e,l:[x]})}
+    for(const x of r){const e=x.offset+x.size,q=m.at(-1);if(q&&x.offset-q.b<this.gap()&&e-q.a<3e6){q.b=Math.max(q.b,e);q.l.push(x)}else m.push({a:x.offset,b:e,l:[x]})}
     return m.map(q=>()=>this.load(q.a,q.b,this.dead,q.l))}
   async close(){}
   drop(){for(const k in this.kids)this.kids[k]?.then?.(c=>c?.dispose(),()=>{});this.reader?.then(r=>r.dispose(),()=>{});this.kids={};this.open.clear();this.reader=null;this.seg=[];this.bytes=0}
 }
 
-export function makeLoader({OM,rd,metas,rules,cap,gap=GAP}){
+export function makeLoader({OM,rd,metas,rules,cap,gap=()=>GAP}){
   const files=new Map(),learned=new Map();let Reader=null;
   const runPath=m=>{const r=new Date(m.ref);return`data_spatial/${m.dom}/${r.getUTCFullYear()}/${p2(r.getUTCMonth()+1)}/${p2(r.getUTCDate())}/${p2(r.getUTCHours())}${p2(r.getUTCMinutes())}Z/`};
   const nameOf=t=>{const d=new Date(t);return`${d.getUTCFullYear()}-${p2(d.getUTCMonth()+1)}-${p2(d.getUTCDate())}T${p2(d.getUTCHours())}${p2(d.getUTCMinutes())}.om`};
