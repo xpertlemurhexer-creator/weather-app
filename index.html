@@ -86,17 +86,17 @@ svg.i{width:22px;height:22px;display:block;fill:none;stroke:currentColor;stroke-
 .trio div{font:500 13px/18px var(--num)}
 
 /* dock */
-#dock{background:var(--panel);border-top:1px solid var(--edge);box-shadow:0 -8px 26px rgb(6 9 16/.42);margin:0 calc(-10px - var(--sr)) 0 calc(-10px - var(--sl));border-radius:20px 20px 0 0;padding:4px calc(var(--sr) + 12px) var(--sb) calc(var(--sl) + 12px)}
-/* model slider */
-#wheel{position:relative;margin:0 calc(-12px - var(--sr)) 2px calc(-12px - var(--sl))}
-#dial{position:relative;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:0 50%;height:42px;-webkit-overflow-scrolling:touch;-webkit-mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent)}
-#dial::-webkit-scrollbar{display:none}
-.dm{flex:none;scroll-snap-align:center;padding:0 13px;font:600 17px/42px var(--num);color:var(--dim);white-space:nowrap;transition:transform .15s,color .15s}
-.dm.far{opacity:.55}.dm.on{color:var(--ink);transform:scale(1.18);opacity:1}
-#dialBar{position:relative;width:148px;height:16px;margin:-5px auto 0;cursor:pointer;touch-action:none}
-#dialBar::before{content:"";position:absolute;inset:6px 0;border-radius:2px;background:var(--line)}
-#dialBar i{position:absolute;left:0;top:5px;width:30px;height:6px;border-radius:3px;background:var(--ink)}
-body[data-base=obs] #wheel{display:none}body[data-base=obs] #dock{padding-top:10px}
+#dock{background:var(--panel);border-top:1px solid var(--edge);box-shadow:0 -8px 26px rgb(6 9 16/.42);margin:0 calc(-10px - var(--sr)) 0 calc(-10px - var(--sl));border-radius:20px 20px 0 0;padding:10px calc(var(--sr) + 12px) var(--sb) calc(var(--sl) + 12px)}
+/* time wheel */
+#wheel{position:relative;margin:4px calc(-12px - var(--sr)) 0 calc(-12px - var(--sl))}
+#wheel::after{content:"";position:absolute;left:50%;top:0;width:4px;height:27px;margin-left:-2px;border-radius:2px;background:var(--ink);box-shadow:0 0 0 3px var(--panel);pointer-events:none}
+#ticks{position:relative;display:flex;height:50px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent);mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent)}
+#ticks:active{cursor:grabbing}#ticks::-webkit-scrollbar{display:none}
+#ticks::before,#ticks::after{content:"";flex:0 0 50%}
+.tk{position:relative;flex:none;height:50px;scroll-snap-align:center;scroll-snap-stop:normal}
+.tk::before{content:"";position:absolute;left:50%;top:7px;width:2px;height:13px;margin-left:-1px;border-radius:1px;background:#8390ab}
+.tk.lb::before{height:17px;background:var(--dim)}.tk.dy::before{height:20px;background:var(--ink)}.tk.no::before{opacity:.38}
+.tk::after{content:attr(data-l);position:absolute;left:50%;top:29px;transform:translateX(-50%);font:500 14px/18px var(--num);color:var(--dim);white-space:nowrap}.tk.dy::after{font-weight:700;color:var(--ink)}
 #clock{display:flex;align-items:center;gap:10px}
 #play{width:46px;height:46px;border-radius:50%;background:var(--ink);color:#161b26;display:grid;place-items:center;flex:none;position:relative}
 #play svg{fill:currentColor;stroke:none;width:20px;height:20px}
@@ -228,7 +228,7 @@ svg.ch:not(.dc),#snd svg.ch{width:100%;display:block;touch-action:pan-y;overflow
  body.side #mid,body.side #dock{margin-right:max(16px,calc((100% - 436px - 900px)/2));margin-left:auto;max-width:min(900px,calc(100% - 440px))}
  body.side #top,body.side #pills{margin-left:436px}
 }
-@media(max-height:560px){#pills{display:none}#line{height:36px}#dialBar{display:none}#dial{height:32px}.dm{line-height:32px}}
+@media(max-height:560px){#pills{display:none}#line{height:36px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -263,13 +263,13 @@ svg.ch:not(.dc),#snd svg.ch{width:100%;display:block;touch-action:pan-y;overflow
   <div id="pills" role="toolbar" aria-label="Map layers"></div>
   <div id="mid"><div id="legend" hidden></div><div id="spot" hidden></div></div>
   <div id="dock">
-    <div id="wheel"><div id="dial" tabindex="0" role="group" aria-label="Weather models. Slide to change."></div><div id="dialBar" aria-hidden="true"><i></i></div></div>
     <div id="clock">
       <button id="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
       <div id="when" aria-live="off"><b>&nbsp;</b><small>&nbsp;</small></div>
       <button class="step" id="prev" aria-label="Earlier"><svg class="i"><use href="#i-l"/></svg></button>
       <button class="step" id="next" aria-label="Later"><svg class="i"><use href="#i-r"/></svg></button>
     </div>
+    <div id="wheel" aria-hidden="true"><div id="ticks" tabindex="-1"></div></div>
     <div id="line"><input type="range" id="seek" min="0" max="1" value="0" step="1" aria-label="Time"><svg id="front" aria-hidden="true"></svg></div>
     <nav id="nav" aria-label="Views">
       <button data-mode="models"><svg class="i"><use href="#i-models"/></svg>Models</button>
@@ -568,8 +568,8 @@ async function loadRun(){
   const work=async()=>{while(at<all.length&&!dead()&&bad<12){if(fast.held(grids)>fast.cap*.85){run.n=run.ok.size;break}const i=all[at++];try{await Promise.all(plan(i).out.map(q=>fast.warm(q.m,q.i,q.v.startsWith('tot_')?totVar(q.v):q.v,dead)));if(dead())return;run.ok.add(i)}catch(e){if(dead())return;bad++}progress()}};
   front();await Promise.all(Array.from({length:clamp(Math.round(link.bw/8e4),3,14)},work));if(!dead()){progress(true);setTimeout(async()=>{if(dead())return;for(const m of grids)await fast.save(m);if(!dead())warmFavourites()},700)}}
 let progT=0;function progress(end){const t=performance.now();if(!end&&t-progT<160)return;progT=t;if(T.kind==='model'){front();if(!$('play').classList.contains('busy'))clock()}}
-/* Once this run is in, get the neighbours on the model slider ready, so sliding to them feels instant. */
-async function warmFavourites(){if(link.bw<2.5e5)return;const id=run.id,ids=wheelIds(),at=ids.indexOf(S.model),near=[1,-1,2,-2].map(k=>ids[at+k]).filter(Boolean),la=curLayer(),t=T.times[T.i];
+/* Once this run is in, get the most used models ready on a good connection, so switching to them feels instant. */
+async function warmFavourites(){if(link.bw<2.5e5)return;const id=run.id,near=['hrrr','gfs','euro','nbm'].filter(k=>k!==S.model),la=curLayer(),t=T.times[T.i];
   for(const k of near)for(const d of M[k].doms){if(run.id!==id)return;try{const m=await meta(d);await fast.sizes(m);if(link.bw<6e5||la.sum)continue;const v=la.id==='ptype'&&!S.smooth?'mb_type':la.v[0][0];if(gridFor(M[k],la.key||la.v[0][0])!==m)continue;
     const g=OM.domainOptions.find(x=>x.value===d).grid;if(g.type==='latband')continue;const i=m.times.findIndex(x=>x>=t-9e5);if(i>0)await fast.warm(m,i,v,()=>run.id!==id,{ranges:OM.getRanges(g,OM.currentBounds)})}catch{}}}
 
@@ -588,8 +588,37 @@ function clock(note){
 let busyN=0;
 function busy(on,note){$('play').classList.toggle('busy',on);if(on&&note)clock(note);if(!on)clock()}
 
+/* ───────── Time wheel ─────────
+   Every hour of the run is a tick. Slide or flick it and the map follows; it stops on an hour by itself.
+   While it is moving it shows hours that are already here, and fetches the exact one once it stops. */
+const WH={key:'',pos:[],user:false,down:false,t:0,ok:-1};
+const wheelAt=()=>{const x=$('ticks').scrollLeft,p=WH.pos;let a=0,b=p.length-1;while(a<b){const m=(a+b)>>1;if(p[m]<x)a=m+1;else b=m}if(a&&x-p[a-1]<p[a]-x)a--;return a+T.min};
+function wheel(){const el=$('ticks'),n=T.times.length,obs=T.kind!=='model',nw=Date.now(),t0=T.times[T.min];if(!n||t0==null){if(WH.key){WH.key='';WH.pos=[];el.replaceChildren()}return}
+  let now=-1;if(!obs&&nw>t0&&nw<T.times[n-1]){now=T.min;for(let i=T.min;i<n;i++)if(Math.abs(T.times[i]-nw)<Math.abs(T.times[now]-nw))now=i}
+  const key=[T.kind,T.min,n,t0,T.times[n-1],now].join();
+  if(key!==WH.key){if(WH.down)return;WH.key=key;WH.ok=-1;WH.user=false;const cnt=n-T.min,w=[],pos=[],dt=[];let x=0;
+    for(let i=T.min;i<n;i++){const d=Math.round((T.times[Math.min(i+1,n-1)]-T.times[Math.min(i,n-2)])/6e4)||60;dt.push(d);w.push(obs||cnt<=60?d<=60?30:38:d<=15?16:d<=60?18:d<=180?34:48);pos.push(x+w.at(-1)/2);x+=w.at(-1)}
+    WH.pos=pos;const lab=Array(cnt).fill(''),big=new Set(),fix=[],D=T.times.slice(T.min).map(t=>new Date(t)),need=obs?64:46;
+    D.forEach((d,k)=>{if(k&&d.getDate()!==D[k-1].getDate()&&!obs){lab[k]=`${wd(+d)} ${d.getDate()}`;big.add(k);fix.push(pos[k])}});
+    if(now>=0&&!fix.some(p=>Math.abs(p-pos[now-T.min])<46)){lab[now-T.min]='Now';big.add(now-T.min);fix.push(pos[now-T.min])}
+    let prev=-1e3;D.forEach((d,k)=>{if(lab[k])return;const L=dt[k]>=180?0:[15,30,60,120,180,360].find(L=>L/dt[k]*w[k]>=need)||360;if(L?(d.getHours()*60+d.getMinutes())%L:pos[k]-prev<need)return;if(fix.some(p=>Math.abs(p-pos[k])<44)||pos[k]-prev<need-1)return;lab[k]=obs?hmm(+d):hm(+d);prev=pos[k]});
+    el.replaceChildren(...w.map((q,k)=>{const e=h('i',{class:'tk'+(big.has(k)?' dy':lab[k]?' lb':''),style:`width:${q}px`});if(lab[k])e.dataset.l=lab[k];return e}))}
+  const ok=obs||S.ahead==='off'?-2:run.ok.size+run.id*1e4;if(ok!==WH.ok){WH.ok=ok;for(let k=0;k<el.children.length;k++)el.children[k].classList.toggle('no',ok!==-2&&!loaded(k+T.min))}
+  if(!WH.user){const to=WH.pos[T.i-T.min],d=to-el.scrollLeft;if(to!=null&&Math.abs(d)>1)el.scrollTo({left:to,behavior:calm||Math.abs(d)>140?'instant':'smooth'})}}
+function wheelInit(){const el=$('ticks'),rest=()=>{clearTimeout(WH.t);WH.t=setTimeout(()=>{if(!WH.user||!WH.pos.length)return;const i=wheelAt();if(!WH.down)WH.user=false;if(i!==T.i)go(i);else if(!WH.down)wheel()},170)};
+  const grab=()=>{WH.user=true;if(T.playing)play(false)};
+  el.addEventListener('touchstart',()=>{WH.down=true;grab()},{passive:true});for(const k of['touchend','touchcancel'])el.addEventListener(k,()=>{WH.down=false;rest()},{passive:true});
+  el.addEventListener('scroll',()=>{if(!WH.user||!WH.pos.length)return;const i=snap(wheelAt());if(i!==T.i)go(i);rest()},{passive:true});
+  el.addEventListener('wheel',e=>{grab();if(Math.abs(e.deltaY)>Math.abs(e.deltaX)){e.preventDefault();if(Math.abs(e.deltaY)>=60&&e.deltaMode===0||e.deltaMode)go(snap(T.i+Math.sign(e.deltaY))),WH.user=false,wheel();else el.scrollLeft+=e.deltaY}rest()},{passive:false});
+  /* With a mouse, drag it like a finger would. */
+  let x0=null,s0=0,mv=false;el.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse')return;x0=e.clientX;s0=el.scrollLeft;mv=false;WH.down=true;grab();el.setPointerCapture(e.pointerId);el.style.scrollSnapType='none'});
+  el.addEventListener('pointermove',e=>{if(x0==null)return;if(Math.abs(e.clientX-x0)>3)mv=true;el.scrollLeft=s0+x0-e.clientX});
+  const up=()=>{if(x0==null)return;x0=null;WH.down=false;el.style.scrollSnapType='';rest()};el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
+  /* Tap a tick to go straight to it. */
+  el.addEventListener('click',e=>{if(mv){mv=false;return}const r=el.getBoundingClientRect(),x=el.scrollLeft+e.clientX-r.left-r.width/2;let k=0;WH.pos.forEach((p,i)=>{if(Math.abs(p-x)<Math.abs(WH.pos[k]-x))k=i});clearTimeout(WH.t);WH.user=false;WH.down=false;if(T.playing)play(false);go(k+T.min)})}
+
 /* The time line is drawn like a front on a weather map: warm front for what has played, cold front for what's next. */
-function front(){
+function front(){wheel();
   const el=$('front'),W=el.clientWidth,H=50;if(!W)return;el.replaceChildren();el.setAttribute('viewBox',`0 0 ${W} ${H}`);
   const n=T.times.length;if(n<2){el.append(s('path',{d:`M9 24H${W-9}`,stroke:'var(--line)','stroke-width':3,'stroke-linecap':'round'}));return}const t0=T.times[T.min],t1=T.times[n-1],pad=9,X=t=>pad+(W-2*pad)*(t-t0)/(t1-t0),y=24,cx=X(T.times[T.i]),all=T.kind!=='model'||S.ahead==='off'||(run.n>0&&run.ok.size>=run.n);
   const st=30,r=7;
@@ -673,7 +702,7 @@ async function useModel(id,o={}){
   if(!offers(mo,curLayer())){const f=LAYERS.find(l=>l.id==='ptype'&&offers(mo,l))||LAYERS.find(l=>offers(mo,l));if(!o.quiet)toast(`${mo.n} doesn’t have ${curLayer().n.toLowerCase()}. Showing ${f.n.toLowerCase()}.`);S.layer=f.id}
   const la=curLayer(),g=gridFor(mo,la.key||la.v[0][0]),want=o.time??was??Date.now();
   let i=g.times.findIndex(t=>t>=want-9e5);if(i<0)i=g.times.length-1;
-  run.id++;run.key='';run.ok=new Set();run.n=0;setTimes(g.times,i,'model',la.acc?1:0);heading();pills();legend();wheelSync();cover(mo,o.fly);await draw(o);loadRun();if(Date.now()-g.got>9e4)refreshModel()}
+  run.id++;run.key='';run.ok=new Set();run.n=0;setTimes(g.times,i,'model',la.acc?1:0);heading();pills();legend();cover(mo,o.fly);await draw(o);loadRun();if(Date.now()-g.got>9e4)refreshModel()}
 function useLayer(id){const la=L[id];if(!offers(curModel(),la)){const to=NEED[id]&&offersMaybe(NEED[id],la)?NEED[id]:null;const pick=to||MODELS.find(m=>m.doms.some(d=>metas[d])&&offers(m,la))?.id||'gfs';S.layer=id;store.set('layer',id);toast(`Switched to ${M[pick].n}, which has ${la.n.toLowerCase()}.`);return useModel(pick,{fly:true,quiet:true})}
   keep('layer',id);return useModel(S.model,{quiet:true})}
 const offersMaybe=(id,la)=>!M[id].doms.some(d=>metas[d])||offers(M[id],la);
@@ -811,26 +840,6 @@ function legend(){const el=$('legend');el.replaceChildren();el.hidden=false;
   if(S.sat==='ir'){el.append(h('div',{class:'ramp',style:'background:linear-gradient(90deg,#333,#8c8c8c,#d8d8d8,#38b6d8,#1f4fc0,#29c23d,#f3e533,#e8231d,#1a1a1a)'}),h('div',{class:'t',style:'margin:3px 0 0'},h('span',{},'Warm ground'),h('span',{},'Tall, cold storm clouds')));return}
   el.hidden=true}
 
-/* ───────── Model slider ─────────
-   Models that cover your place come first, and the order stays put while you move around. Slide it like a dial; the map changes when it settles. */
-const HOME={lng:-94,lat:38.5};
-const covers=m=>{if(!m.reg)return true;const o=boundsOf[m.id]??=outline(m);if(!o)return true;const c=S.place?{lng:S.place.lon,lat:S.place.lat}:HOME,[w,so,e,n]=o.b;if(!(c.lng>w&&c.lng<e&&c.lat>so&&c.lat<n))return false;let ins=false;for(let i=0,j=o.ring.length-1;i<o.ring.length;j=i++){const[a,b]=o.ring[i],[x,y]=o.ring[j];if((b>c.lat)!==(y>c.lat)&&c.lng<(x-a)*(c.lat-b)/(y-b)+a)ins=!ins}return ins};
-const DIAL=['hrrr','rrfs','nbm','gfs','euro','aifs','aigfs','icon','gem','ukmo','hgefs','arpege','rdps','hrdps','rrfsna','hrrr15','aicon','jma','cma','iconeu','dmi','arome','ukv','nordic','msm','cams','wave'];
-let dialIds=[];const wheelIds=()=>dialIds.length?dialIds:DIAL;
-let dialT,dialBusy=false,dialAuto=0;
-function wheelBuild(){const near=DIAL.filter(id=>covers(M[id])),ids=[...near,...DIAL.filter(id=>!near.includes(id))];if(ids.join()===dialIds.join()&&$('dial').children.length)return;dialIds=ids;
-  $('dial').replaceChildren(...ids.map(id=>h('button',{type:'button',class:'dm'+(near.includes(id)?'':' far'),'data-id':id,tabIndex:-1,on:{click:()=>dialTo(id,true)}},M[id].n)));wheelSync(true)}
-const dialItem=id=>$('dial').querySelector(`[data-id="${id}"]`);
-function dialTo(id,smooth){const e=dialItem(id);if(!e)return;const d=$('dial');dialAuto=smooth?0:performance.now();d.scrollTo({left:e.offsetLeft+e.offsetWidth/2-d.clientWidth/2,behavior:smooth&&!calm?'smooth':'instant'})}
-function dialMid(){const d=$('dial'),x=d.scrollLeft+d.clientWidth/2;let b=null,g=1/0;for(const e of d.children){const q=Math.abs(e.offsetLeft+e.offsetWidth/2-x);if(q<g){g=q;b=e}}return b}
-function dialPaint(){const d=$('dial'),m=dialMid(),max=d.scrollWidth-d.clientWidth;for(const e of d.children)e.classList.toggle('on',e===m);const f=max>0?d.scrollLeft/max:0;$('dialBar').firstElementChild.style.transform=`translateX(${f*($('dialBar').clientWidth-$('dialBar').firstElementChild.offsetWidth)}px)`;return m}
-function wheelSync(force){if(!$('dial').children.length||(dialBusy&&!force))return;const m=dialMid();if(m?.dataset.id!==S.model||force)dialTo(S.model,false);dialPaint()}
-function wheelInit(){const d=$('dial');d.addEventListener('scroll',()=>{const m=dialPaint();dialBusy=true;clearTimeout(dialT);dialT=setTimeout(()=>{dialBusy=false;if(performance.now()-dialAuto<260)return;const id=dialMid()?.dataset.id;if(id&&id!==S.model&&S.base==='models')useModel(id,{fly:true})},link.bw<3e5?300:170)},{passive:true});
-  /* The thin bar under the names can be dragged too, to cross the whole list fast. */
-  const b=$('dialBar'),mv=e=>{const r=b.getBoundingClientRect();d.style.scrollSnapType='none';d.scrollLeft=clamp((e.clientX-r.left)/r.width,0,1)*(d.scrollWidth-d.clientWidth)},end=()=>{d.style.scrollSnapType='';const m=dialMid();if(m)dialTo(m.dataset.id,true)};
-  b.addEventListener('pointerdown',e=>{b.setPointerCapture(e.pointerId);mv(e)});b.addEventListener('pointermove',e=>e.buttons&&mv(e));b.addEventListener('pointerup',end);b.addEventListener('pointercancel',end);
-  d.addEventListener('keydown',e=>{const k=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(k){e.preventDefault();const i=dialIds.indexOf(dialMid()?.dataset.id);dialTo(dialIds[clamp(i+k,0,dialIds.length-1)],true)}})}
-
 /* ───────── Sheets ───────── */
 let sheetName=null,backTo=null;
 function sheet(name,title,...kids){const same=sheetName===name;const y=same?$('shB').scrollTop:0;sheetName=name;$('shT').textContent=title;$('shBack').hidden=name!=='day';$('sh').classList.toggle('tall',/^(layer|find|place|day)$/.test(name));$('shB').replaceChildren(...kids.flat(9).filter(Boolean));$('shB').scrollTop=y;$('sh').classList.add('on');$('shade').classList.add('on');document.body.classList.add('side');if(!same&&!small)$('shX').focus({preventScroll:true});spot(null);setTimeout(front,30)}
@@ -891,7 +900,7 @@ function findSheet(){let t,n=0;const out=h('div'),q=h('input',{type:'search',pla
     out.replaceChildren(...(j.results||[]).map(r=>h('button',{class:'row',type:'button',on:{click:()=>{setPlace({lat:r.latitude,lon:r.longitude,name:r.name});closeSheet();map.flyTo({center:[r.longitude,r.latitude],zoom:7,duration:calm?0:1100});setTimeout(()=>atSpot(r.latitude,r.longitude,r.name),calm?100:1200)}}},h('span',{class:'m'},h('b',{},r.name),h('small',{},[r.admin1,r.country].filter(Boolean).join(', '))))));if(!j.results)out.append(h('p',{class:'dimt'},`Nothing found for “${v}”. Check the spelling or try a bigger city nearby.`))}catch{out.replaceChildren(h('p',{class:'dimt'},'Search didn’t load. Check your connection.'))}};
   sheet('find','Find a place',q,out);setTimeout(()=>q.focus(),60)}
 let pin,me;
-function setPlace(p){keep('place',p);pin??=new gl.Marker({element:h('div',{class:'pin'}),anchor:'bottom'});pin.setLngLat([p.lon,p.lat]).addTo(map);if($('dial').children.length)wheelBuild()}
+function setPlace(p){keep('place',p);pin??=new gl.Marker({element:h('div',{class:'pin'}),anchor:'bottom'});pin.setLngLat([p.lon,p.lat]).addTo(map)}
 function locate(open){if(!navigator.geolocation)return toast('This browser can’t share your location. Search for your city.');toast('Finding you');
   navigator.geolocation.getCurrentPosition(p=>{const{latitude:a,longitude:b}=p.coords;me??=new gl.Marker({element:h('div',{class:'me'})});me.setLngLat([b,a]).addTo(map);keep('place',{lat:a,lon:b,name:'My location'});map.flyTo({center:[b,a],zoom:7,duration:calm?0:1100});$('toast').classList.remove('on');if(open)placeSheet()},
    ()=>toast(isSecureContext?'Location is off for this site. Turn it on in your browser settings, or search for your city.':'Location only works once the app is on a web address. Search for your city instead.',5000),{timeout:12000,maximumAge:3e5})}
@@ -1160,7 +1169,7 @@ async function start(){
   GPU=gpu.WeatherGpuLayer;const mk=(id,o={})=>{const g=new GPU({id,settings,opacity:S.op,fadeMs:220,textureCacheMb:small?110:256,onFatalError:e=>{console.error(e);toast('This device can’t draw model maps. Radar, satellite and forecasts still work.',6000)},...o});return g};
   pool=['m0','m1','m2'].map(id=>mk(id));isoLayer=mk('iso',{opacity:.8,drawRaster:false});isoLayer.setContours({color:[1,1,1],classAlphas:[.55,.9,.9,.9],classWidths:[1,1.9,1.9,1.9],moduli:[20,40,80]});
   [...pool,isoLayer].forEach(g=>{map.addLayer(g,'cover');layerShown(g.id,false)});
-  showHz();if(p)setPlace(p);wheelInit();wheelBuild();sheetDrag();$('shBack').onclick=()=>{S.tab='fc';placeSheet()};
+  showHz();if(p)setPlace(p);wheelInit();sheetDrag();$('shBack').onclick=()=>{S.tab='fc';placeSheet()};
   $('who').onclick=()=>S.base==='models'?modelSheet():S.base==='radar'?siteSheet():null;$('bFind').onclick=findSheet;$('bMe').onclick=()=>locate();$('bOpt').onclick=optSheet;$('shX').onclick=closeSheet;$('shade').onclick=closeSheet;
   $('play').onclick=()=>play(!T.playing);$('prev').onclick=()=>{play(false);go(T.i-1)};$('next').onclick=()=>{play(false);go(T.i+1)};$('seek').addEventListener('input',e=>{if(T.playing)play(false);const i=snap(+e.target.value);if(i!==T.i)go(i)});
   document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
