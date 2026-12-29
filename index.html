@@ -27,7 +27,7 @@
 <link rel="modulepreload" href="lib/weather-map-layer-0.4.0/om-protocol.mjs">
 <link rel="modulepreload" href="lib/weather-map-layer-0.4.0/gpu.mjs">
 <link rel="modulepreload" href="lib/weather-map-layer-0.4.0/browser.mjs">
-<link rel="modulepreload" href="loader.js?v=d941c42f">
+<link rel="modulepreload" href="loader.js?v=f49977c4">
 <link rel="preload" as="fetch" crossorigin href="lib/weather-map-layer-0.4.0/om_file_format.wasm">
 <style>
 /* Colours come from a surface chart: cold front blue, warm front red, occluded purple. They only
@@ -230,7 +230,7 @@ a{color:#9fc1ff}
 <div id="boot"><svg width="180" height="26" viewBox="0 0 180 26" aria-hidden="true"><path d="M0 18h90" stroke="#ff6152" stroke-width="3"/><path d="M90 18h90" stroke="#5c98ff" stroke-width="3"/><path d="M12 18a10 10 0 0 1 20 0zM48 18a10 10 0 0 1 20 0z" fill="#ff6152"/><path d="m104 18 10-13 10 13zM140 18l10-13 10 13z" fill="#5c98ff"/></svg><b>Millibar</b><p id="bootP">Getting the newest model run</p></div>
 
 <script type="module">
-import{makeLoader}from'./loader.js?v=d941c42f';
+import{makeLoader}from'./loader.js?v=f49977c4';
 /* ───────── Where the data comes from ───────── */
 const S3='https://openmeteo.s3.amazonaws.com/data_spatial';           // model grids
 const NOAA='https://mapservices.weather.noaa.gov';                    // warnings, outlooks, hurricanes
@@ -424,7 +424,7 @@ function ramp(st,n=16){const bp=[],co=[];for(let i=0;i<st.length;i++){const[a,c,
 /* Totals: read every step from the run start and add them up, remembering the running sum. */
 const sums=new Map();
 function addReader(reader){
-  fast=makeLoader({OM,rd:reader,metas,rules,cap:small?13e7:45e7});const read=fast.read,stock=reader.readVariable.bind(reader);
+  fast=makeLoader({OM,rd:reader,metas,rules,cap:small?2e8:6e8});const read=fast.read,stock=reader.readVariable.bind(reader);
   const one=(url,v,r,sig,ctx)=>read(url,v,r,sig,ctx).catch(e=>{if(e.name==='AbortError'||sig?.aborted||e.gone)throw e;console.warn('fast read failed',e);return stock(url,v,r,sig,ctx)});
   reader.readVariable=async(url,v,ranges,signal,ctx)=>{
     if(!v.startsWith('tot_'))return one(url,v,ranges,signal,ctx);
@@ -454,7 +454,8 @@ async function loadRun(){
   const id=++run.id,dead=()=>run.id!==id;run.key=k;run.ok=new Set();const all=[];for(let i=T.min;i<T.times.length;i++)all.push(i);run.n=all.length;
   const coarse=all.length>60?6:1,near=T.i,rank=i=>(Math.abs(i-near)<=3?0:(T.times[i]-T.times[0])/36e5%coarse===0?1:Math.abs(i-near)<=48?2:3);
   all.sort((a,b)=>rank(a)-rank(b)||Math.abs(a-near)-Math.abs(b-near));let at=0,bad=0;
-  const work=async()=>{while(at<all.length&&!dead()&&bad<12){const i=all[at++];try{await Promise.all(plan(i).out.map(q=>fast.warm(q.m,q.i,q.v.startsWith('tot_')?totVar(q.v):q.v,dead)));if(dead())return;run.ok.add(i)}catch(e){if(dead())return;bad++}progress()}};
+  const grids=[...new Set(list.map(q=>q.m))];
+  const work=async()=>{while(at<all.length&&!dead()&&bad<12){if(fast.held(grids)>fast.cap*.85){run.n=run.ok.size;break}const i=all[at++];try{await Promise.all(plan(i).out.map(q=>fast.warm(q.m,q.i,q.v.startsWith('tot_')?totVar(q.v):q.v,dead)));if(dead())return;run.ok.add(i)}catch(e){if(dead())return;bad++}progress()}};
   front();await Promise.all(Array.from({length:14},work));if(!dead()){progress(true);setTimeout(()=>!dead()&&warmFavourites(),400)}}
 let progT=0;function progress(end){const t=performance.now();if(!end&&t-progT<160)return;progT=t;if(T.kind==='model'){front();if(!$('play').classList.contains('busy'))clock()}}
 /* Once this run is in, get the other popular models ready to open at a tap. */
@@ -584,7 +585,7 @@ async function useRadar(o={}){
   }catch(e){if(n!==loadN)return;busy(false);if(!o.quiet){if(S.radar==='site'){toast(`${S.site.name} radar has no recent scans. Showing the US map.`);S.radar='us';pills();return useRadar()}T.times=[];T.note='Radar didn’t load. Trying again soon.';clock();front();due.radar=0}return}
   if(n!==loadN||S.base!=='radar')return;
   const keepT=T.times[T.i];frames.set(list);const i=atEnd?list.length-1:Math.max(0,list.findIndex(f=>f.t>=keepT));setTimes(list.map(f=>f.t),i,'radar');frames.show(T.i);busy(false);legend();
-  setTimeout(()=>{if(S.base==='radar'&&n===loadN)frames.all()},1600)}
+  setTimeout(()=>{if(S.base==='radar'&&n===loadN)frames.all()},400)}
 const SAT={geo:{n:'True color',e:'ABI_GeoColor',z:7},ir:{n:'Cloud tops',e:'ABI_Band13_Clean_Infrared',z:6}};
 async function useSat(o={}){
   const n=++loadN,k=SAT[S.sat],atEnd=T.kind!=='sat'||T.i>=T.times.length-1;heading();if(!o.quiet)busy(true);
@@ -595,7 +596,7 @@ async function useSat(o={}){
   if(n!==loadN||S.base!=='sat')return;ts=ts.slice(-15);const tile=(l,t,z)=>`${GIBS}/${l}/default/${f(t)}/GoogleMapsCompatible_Level${z}/{z}/{y}/{x}.png`;
   const list=ts.map(t=>({key:S.sat+t,t,src:[{url:tile('GOES-West_'+k.e,t,k.z),max:k.z,smooth:1,bounds:[-180,-75,-106.875,75]},{url:tile('GOES-East_'+k.e,t,k.z),max:k.z,smooth:1,bounds:[-106.875,-75,-5,75]},...(S.sat==='ir'?[{url:tile('Himawari_AHI_Band13_Clean_Infrared',t,6),max:6,smooth:1,bounds:[80,-75,180,75]}]:[])]}));
   const keepT=T.times[T.i];frames.set(list,1);setTimes(ts,atEnd?ts.length-1:Math.max(0,ts.findIndex(t=>t>=keepT)),'sat');frames.show(T.i);busy(false);legend();
-  setTimeout(()=>{if(S.base==='sat'&&n===loadN)frames.all()},2200)}
+  setTimeout(()=>{if(S.base==='sat'&&n===loadN)frames.all()},600)}
 
 /* ───────── Storm layers ───────── */
 const EMPTY={type:'FeatureCollection',features:[]};

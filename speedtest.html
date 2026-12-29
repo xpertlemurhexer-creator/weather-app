@@ -1,18 +1,18 @@
 <!DOCTYPE html><meta charset="utf-8"><title>Speed test</title><meta name="robots" content="noindex"><pre id="o"></pre>
 <script type="module">
-import{makeLoader,stats}from'./loader.js?t=2';
+import{makeLoader,stats}from'./loader.js?t=3';
 const out=m=>document.getElementById('o').textContent+=m+'\n',S3='https://openmeteo.s3.amazonaws.com/data_spatial',p2=n=>String(n).padStart(2,'0');
 const url=(m,i)=>{const r=new Date(m.ref),t=new Date(m.times[i]);return`${S3}/${m.dom}/${r.getUTCFullYear()}/${p2(r.getUTCMonth()+1)}/${p2(r.getUTCDate())}/${p2(r.getUTCHours())}${p2(r.getUTCMinutes())}Z/${t.getUTCFullYear()}-${p2(t.getUTCMonth()+1)}-${p2(t.getUTCDate())}T${p2(t.getUTCHours())}${p2(t.getUTCMinutes())}.om`};
 try{const t00=performance.now();const OM=await import('./lib/weather-map-layer-0.4.0/index.mjs');out(`map code ${(performance.now()-t00).toFixed(0)} ms`);
  const rd=OM.getProtocolInstance({...OM.defaultOmProtocolSettings}).omFileReader,metas={},L=makeLoader({OM,rd,metas,rules:OM.defaultDerivationRules,cap:3e8});
- const US=[-140,-5,-48,62];
- for(const[d,vars]of[['ncep_hrrr_conus',['precipitation','snowfall_water_equivalent','categorical_freezing_rain']],['ncep_gfs013',['precipitation','snowfall_water_equivalent']],['ncep_hrrr_conus',['temperature_2m']],['ncep_gfs013',['temperature_2m']],['ecmwf_ifs',['precipitation','snowfall_water_equivalent']],['dwd_icon_global_native',['precipitation','snowfall_water_equivalent']],['ncep_nbm_conus',['precipitation','snowfall_water_equivalent']],['ncep_gfs013',['wind_speed_10m']]]){try{
+ const US=[-124,-2,-66,64];
+ for(const[d,vars]of[['ncep_hrrr_conus',['precipitation','snowfall_water_equivalent','categorical_freezing_rain']],['ncep_gfs013',['precipitation','snowfall_water_equivalent']],['ncep_hrrr_conus',['temperature_2m']],['ncep_gfs013',['temperature_2m']],['ecmwf_ifs',['precipitation','snowfall_water_equivalent']],['ncep_nbm_conus',['precipitation','snowfall_water_equivalent']],['ncep_gfs013',['wind_speed_10m']]]){try{
   let t=performance.now();const j=await(await fetch(`${S3}/${d}/latest.json`)).json();const m=metas[d]??={dom:d,ref:Date.parse(j.reference_time),times:j.valid_times.map(x=>Date.parse(x)),vars:new Set(j.variables)};const a=performance.now()-t;
-  const g=OM.domainOptions.find(x=>x.value===d);await OM.GridFactory.preload?.(g.grid);const grid=OM.GridFactory.create(g.grid,null);let ranges=OM.getRanges(g.grid,US),runs=grid.getCoveringRuns?.(US);
+  const g=OM.domainOptions.find(x=>x.value===d);await OM.GridFactory.preload?.(g.grid);const grid=OM.GridFactory.create(g.grid,null);let ranges=OM.getRanges(g.grid,US),runs=grid.getCoveringRuns?.(US)??undefined;
   const n0=stats.requests,b0=stats.bytes;t=performance.now();const now=Math.max(1,m.times.findIndex(x=>x>Date.now()));const v=await Promise.all(vars.map(q=>L.read(url(m,now),q,ranges,undefined,{deltaTimeHours:1,runs})));const f=performance.now()-t;let ok=0;for(const x of v[0].values)if(x===x)ok++;
   t=performance.now();let at=1,bad=0,first48=0;const work=async()=>{while(at<m.times.length){const i=at++;await Promise.all(vars.map(q=>L.warm(m,i,q))).catch(e=>{bad++;if(bad<3)out('   '+e)});if(i===48)first48=performance.now()-t}};await Promise.all(Array.from({length:14},work));const w=performance.now()-t;
   t=performance.now();for(let i=now+1;i<now+6;i++)await Promise.all(vars.map(q=>L.read(url(m,i),q,ranges,undefined,{deltaTimeHours:1,runs})));const dec=(performance.now()-t)/5;
-  out(`${d} ${vars[0]}: json ${a.toFixed(0)}, first map ${f.toFixed(0)} ms (${ok}/${v[0].values.length} values), whole run of ${m.times.length} in ${(w/1000).toFixed(1)} s, 48 steps ${(first48/1000).toFixed(1)} s, ${((stats.bytes-b0)/1e6).toFixed(1)} MB, ${stats.requests-n0} requests, failed ${bad}, then ${dec.toFixed(0)} ms per map`)}catch(e){out(d+' ERR '+(e.stack||e).slice(0,300))}}
+  out(`${d} ${vars[0]}: json ${a.toFixed(0)}, first map ${f.toFixed(0)} ms (${ok}/${v[0].values.length} values), whole run of ${m.times.length} in ${(w/1000).toFixed(1)} s, 48 steps ${(first48/1000).toFixed(1)} s, ${((stats.bytes-b0)/1e6).toFixed(1)} MB, ${stats.requests-n0} requests, kept ${(L.held()/1e6).toFixed(0)} MB, failed ${bad}, then ${dec.toFixed(0)} ms per map`)}catch(e){out(d+' ERR '+(e.stack||e).slice(0,300))}}
 }catch(e){out('ERR '+(e.stack||e))}
 try{const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude=42.65&longitude=-73.76&hourly=temperature_2m&forecast_hours=1&models=ncep_rrfs_conus,ncep_aigfs025,ncep_hgefs025_ensemble_mean,ncep_nbm_conus,ecmwf_ifs,gem_hrdps_continental,ukmo_global_deterministic_10km,meteofrance_arpege_world,cma_grapes_global,icon_eu');out('forecast '+r.status+' '+(await r.text()).slice(0,700))}catch(e){out('forecast '+e)}
 out('DONE');

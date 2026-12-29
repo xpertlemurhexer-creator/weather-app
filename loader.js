@@ -4,8 +4,8 @@
    2. guesses where each file keeps its index from the last file it opened, and reads that in one go,
    3. reads all the data pieces it needs in parallel over several addresses of the same public bucket,
    4. keeps the compressed bytes in memory, so moving through time needs no network at all. */
-const HOSTS=['https://openmeteo.s3.amazonaws.com/','https://openmeteo.s3.us-west-2.amazonaws.com/','https://s3.us-west-2.amazonaws.com/openmeteo/','https://openmeteo.s3.dualstack.us-west-2.amazonaws.com/'];
-const PER_HOST=6,GAP=40960,p2=n=>String(n).padStart(2,'0');
+const HOSTS=['https://openmeteo.s3.amazonaws.com/','https://openmeteo.s3.us-west-2.amazonaws.com/','https://s3.us-west-2.amazonaws.com/openmeteo/','https://openmeteo.s3.dualstack.us-west-2.amazonaws.com/','https://s3.dualstack.us-west-2.amazonaws.com/openmeteo/'];
+const PER_HOST=6,GAP=65536,p2=n=>String(n).padStart(2,'0');
 const stop=()=>new DOMException('Not needed any more','AbortError');
 
 /* ── Network queue: maps on screen go first, the rest of the run fills in behind ── */
@@ -20,22 +20,26 @@ const pull=(path,a,b,lane,dead)=>{const job={path,a,b,dead};job.p=new Promise((o
 
 /* ── One model file, held as the pieces read so far ── */
 class ModelFile{
-  constructor(path,size,dom){Object.assign(this,{path,size,dom,seg:[],wait:[],kids:{},hi:0,used:0,bytes:0})}
+  constructor(path,size,dom){Object.assign(this,{path,size,dom,seg:[],wait:[],kids:{},open:new Set(),hi:0,used:0,bytes:0})}
   hit(a,n){for(const s of this.seg)if(s.a<=a&&s.a+s.u.length>=a+n)return s.u.subarray(a-s.a,a-s.a+n)}
-  async load(a,b,dead){a=Math.max(0,a);b=Math.min(this.size,b);if(this.hit(a,b-a))return;
-    const w=this.wait.find(w=>w.a<=a&&w.b>=b);if(w){if(this.hi){const i=queue[1].indexOf(w.job);if(i>=0){queue[1].splice(i,1);w.job.dead=null;queue[0].push(w.job);pump()}}return w.p}
-    const job=pull(this.path,a,b,this.hi?0:1,this.hi?null:dead),e={a,b,job};this.wait.push(e);
-    e.p=job.p.then(u=>{this.seg.push({a,u});this.bytes+=u.length}).finally(()=>this.wait.splice(this.wait.indexOf(e),1));return e.p}
+  /* parts = the exact pieces wanted. Only those are kept, so the filler between them costs no memory. */
+  async load(a,b,dead,parts){a=Math.max(0,a);b=Math.min(this.size,b);if(parts?parts.every(x=>this.hit(x.offset,x.size)):this.hit(a,b-a))return;
+    const tag=parts?a+'-'+b+'-'+parts.length:'',w=this.wait.find(w=>w.a<=a&&w.b>=b&&(!w.tag||w.tag===tag));
+    if(w){if(this.hi){const i=queue[1].indexOf(w.job);if(i>=0){queue[1].splice(i,1);w.job.dead=null;queue[0].push(w.job);pump()}}return w.p}
+    const job=pull(this.path,a,b,this.hi?0:1,this.hi?null:dead),e={a,b,job,tag};this.wait.push(e);
+    e.p=job.p.then(u=>{if(parts&&parts.length>1)for(const x of parts)this.keep(x.offset,u.slice(x.offset-a,x.offset-a+x.size));else this.keep(a,u)}).finally(()=>this.wait.splice(this.wait.indexOf(e),1));return e.p}
+  keep(a,u){this.seg.push({a,u});this.bytes+=u.length}
   note(a,n){const f=this.size-a;if(this.learn&&f<16e5&&n<49152)this.learn.push([f,n])}
   /* The methods below are what the decoder calls. */
   async count(){return this.size}
   getCachedBytes(a,n){const u=this.hit(a,n);if(u)this.note(a,n);return u}
   isCached(a,n){return!!this.hit(a,n)}
   async getBytes(a,n){this.note(a,n);if(!this.hit(a,n)){this.missed=true;await this.load(a-1024,a+n+8192,this.dead)}return this.hit(a,n)??(await this.load(a,a+n),this.hit(a,n))}
-  async collectPrefetchRanges(list){const r=list.filter(x=>!this.hit(x.offset,x.size)).map(x=>[x.offset,x.offset+x.size]).sort((x,y)=>x[0]-y[0]),m=[];
-    for(const x of r){const l=m.at(-1);if(l&&x[0]-l[1]<GAP&&x[1]-l[0]<3e6)l[1]=Math.max(l[1],x[1]);else m.push(x)}return m.map(([a,b])=>()=>this.load(a,b,this.dead))}
+  async collectPrefetchRanges(list){const r=list.filter(x=>!this.hit(x.offset,x.size)).sort((x,y)=>x.offset-y.offset),m=[];
+    for(const x of r){const e=x.offset+x.size,q=m.at(-1);if(q&&x.offset-q.b<GAP&&e-q.a<3e6){q.b=Math.max(q.b,e);q.l.push(x)}else m.push({a:x.offset,b:e,l:[x]})}
+    return m.map(q=>()=>this.load(q.a,q.b,this.dead,q.l))}
   async close(){}
-  drop(){for(const k in this.kids)this.kids[k]?.then?.(c=>c?.dispose(),()=>{});this.reader?.then(r=>r.dispose(),()=>{});this.kids={};this.reader=null;this.seg=[];this.bytes=0}
+  drop(){for(const k in this.kids)this.kids[k]?.then?.(c=>c?.dispose(),()=>{});this.reader?.then(r=>r.dispose(),()=>{});this.kids={};this.open.clear();this.reader=null;this.seg=[];this.bytes=0}
 }
 
 export function makeLoader({OM,rd,metas,rules,cap}){
@@ -51,11 +55,11 @@ export function makeLoader({OM,rd,metas,rules,cap}){
   function trim(){let t=0;for(const f of files.values())t+=f.bytes;for(const[k,f]of files){if(t<=cap)break;if(f.hi||f.busy)continue;t-=f.bytes;f.drop();files.delete(k)}}
   /* Open a file: fetch its index in one round, then let the decoder parse it from memory. */
   async function open(f,names){const key=f.dom+'|'+names.join(),win=learned.get(key);
-    await Promise.all((win||[[114688,114688]]).map(([e,n])=>f.load(f.size-e,f.size-e+n,f.dead)));
+    if(!f.open.has(key))await Promise.all((win||[[114688,114688]]).map(([e,n])=>f.load(f.size-e,f.size-e+n,f.dead)));f.open.add(key);
     if(!Reader){const h=rd.backendPool.backend('start'+Math.random());h.count=()=>f.count();h.getBytes=(a,n)=>f.getBytes(a,n);const r=await h.asCachedReader(rd.cache);Reader=r.constructor;r.dispose()}
     if(f.key!==key){f.key=key;f.learn=[];f.missed=!win}
     f.reader??=Reader.create(f).catch(e=>{f.reader=null;throw e});const r=await f.reader;return Promise.all(names.map(n=>f.kids[n]??=r.getChildByName(n).catch(e=>{delete f.kids[n];throw e})))}
-  function learnt(f,names){if(!f.learn)return;if(!f.missed){f.learn=null;return}const l=f.learn.map(([e,n])=>[e+7168,e-n-7168]).sort((a,b)=>b[0]-a[0]),m=[];f.learn=null;for(const x of l){const q=m.at(-1);if(q&&q[1]-x[0]<20480)q[1]=Math.min(q[1],x[1]);else m.push([...x])}
+  function learnt(f,names){if(!f.learn)return;if(!f.missed){f.learn=null;return}const l=f.learn.map(([e,n])=>[e+7168,e-n-7168]).sort((a,b)=>b[0]-a[0]),m=[];f.learn=null;for(const x of l){const q=m.at(-1);if(q&&q[1]-x[0]<49152)q[1]=Math.min(q[1],x[1]);else m.push([...x])}
     if(m.length)learned.set(f.dom+'|'+names.join(),m.map(([a,b])=>[a,a-Math.max(0,b)]))}
   const pick=(v,c)=>{for(const r of rules){if(typeof r.pattern==='string'?!v.includes(r.pattern):v.search(r.pattern)<0)continue;const s=r.getSourceVars(c);if(s)return{r,s}}return{s:[v]}};
   const pathOf=u=>'data_spatial/'+u.split('?')[0].split('data_spatial/')[1];
@@ -72,5 +76,5 @@ export function makeLoader({OM,rd,metas,rules,cap}){
     f.dead=dead;f.busy=(f.busy||0)+1;try{const kids=await open(f,s);await Promise.all(kids.map(async k=>{if(!k)return;const d=rd.getRanges(l.ranges,k.getDimensions()),lead=d.slice(0,-1),end=d.at(-1);
       const parts=l.runs?.length?l.runs.map(q=>({start:Math.max(end.start,q.start),end:Math.min(end.end,q.end)})).filter(q=>q.end>q.start):[end];
       await Promise.all(parts.map(q=>k.readPrefetch({ranges:[...lead,q],prefetchConcurrency:1000})))}));learnt(f,s);return true}finally{f.busy--;trim()}}
-  return{read,warm,sizes,runPath,last,files,held:()=>{let t=0;for(const f of files.values())t+=f.bytes;return t}}
+  return{read,warm,sizes,runPath,last,files,held:m=>{let t=0;const p=m&&m.map(runPath);for(const[k,f]of files)if(!p||p.some(x=>k.startsWith(x)))t+=f.bytes;return t},cap}
 }
