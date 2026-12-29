@@ -15,7 +15,20 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.10.0/dist/maplibre-gl.css">
+<link rel="stylesheet" href="lib/maplibre-gl-6.10.0/maplibre-gl.css">
+<link rel="preconnect" href="https://openmeteo.s3.amazonaws.com" crossorigin>
+<link rel="preconnect" href="https://openmeteo.s3.us-west-2.amazonaws.com" crossorigin>
+<link rel="preconnect" href="https://s3.us-west-2.amazonaws.com" crossorigin>
+<link rel="preconnect" href="https://openmeteo.s3.dualstack.us-west-2.amazonaws.com" crossorigin>
+<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+<link rel="modulepreload" href="lib/maplibre-gl-6.10.0/maplibre-gl.mjs">
+<link rel="modulepreload" href="lib/maplibre-gl-6.10.0/maplibre-gl-shared.mjs">
+<link rel="modulepreload" href="lib/weather-map-layer-0.4.0/index.mjs">
+<link rel="modulepreload" href="lib/weather-map-layer-0.4.0/om-protocol.mjs">
+<link rel="modulepreload" href="lib/weather-map-layer-0.4.0/gpu.mjs">
+<link rel="modulepreload" href="lib/weather-map-layer-0.4.0/browser.mjs">
+<link rel="modulepreload" href="loader.js?v=d941c42f">
+<link rel="preload" as="fetch" crossorigin href="lib/weather-map-layer-0.4.0/om_file_format.wasm">
 <style>
 /* Colours come from a surface chart: cold front blue, warm front red, occluded purple. They only
    appear on the time line and on alerts. Everything else stays quiet so the map data stands out. */
@@ -217,14 +230,15 @@ a{color:#9fc1ff}
 <div id="boot"><svg width="180" height="26" viewBox="0 0 180 26" aria-hidden="true"><path d="M0 18h90" stroke="#ff6152" stroke-width="3"/><path d="M90 18h90" stroke="#5c98ff" stroke-width="3"/><path d="M12 18a10 10 0 0 1 20 0zM48 18a10 10 0 0 1 20 0z" fill="#ff6152"/><path d="m104 18 10-13 10 13zM140 18l10-13 10 13z" fill="#5c98ff"/></svg><b>Millibar</b><p id="bootP">Getting the newest model run</p></div>
 
 <script type="module">
+import{makeLoader}from'./loader.js?v=d941c42f';
 /* ───────── Where the data comes from ───────── */
 const S3='https://openmeteo.s3.amazonaws.com/data_spatial';           // model grids
 const NOAA='https://mapservices.weather.noaa.gov';                    // warnings, outlooks, hurricanes
 const IEM='https://mesonet.agron.iastate.edu';                        // US radar, storm reports
 const GIBS='https://gibs.earthdata.nasa.gov/wmts/epsg3857/best';      // satellite
 const FC='https://api.open-meteo.com/v1/forecast';                    // point forecasts
-const LIB='https://unpkg.com/@openmeteo/weather-map-layer@0.4.0/dist/';
-const MAPLIB='https://unpkg.com/maplibre-gl@6.10.0/dist/maplibre-gl.mjs';
+const LIB=new URL('lib/weather-map-layer-0.4.0/',location.href).href;                 // map code, served from this site
+const MAPLIB=new URL('lib/maplibre-gl-6.10.0/maplibre-gl.mjs',location.href).href;
 
 /* ───────── Models. doms = grids to look in, first match wins. reg = only covers part of the world ───────── */
 const MODELS=[
@@ -352,22 +366,25 @@ const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<1?'just now':m<60?
 let toastT;const toast=(m,ms=3200)=>{$('toast').textContent=m;$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').classList.remove('on'),ms)};
 
 /* ───────── What the app remembers ───────── */
-const S={mode:'models',base:'models',model:store.get('model','gfs'),layer:store.get('layer','ptype'),units:store.get('units','us'),op:store.get('op',.82),flow:store.get('flow',!calm),iso:store.get('iso',false),globe:store.get('globe',false),hazModels:store.get('hazModels',false),
+const S={mode:'models',base:'models',model:store.get('model','gfs'),layer:store.get('layer','ptype'),units:store.get('units','us'),op:store.get('op',.82),flow:store.get('flow',!calm),iso:store.get('iso',false),globe:store.get('globe',false),smooth:store.get('smooth',false),ahead:store.get('ahead',true),hazModels:store.get('hazModels',false),
  radar:store.get('radar','us'),site:null,prod:'N0B',sat:store.get('sat','geo'),place:store.get('place',null),
  hz:store.get('hz',{wwa:true,spc:false,md:false,lsr:false,wssi:false,nhc:false}),spcDay:1,spcKind:'cat',wssiDay:1,cmp:'temp',cmpModel:'gfs',tab:'fc'};
 if(!M[S.model])S.model='gfs';if(!L[S.layer])S.layer='ptype';
 const keep=(k,v)=>{S[k]=v;store.set(k,v)};
 
-let map,OM,gl,GPU,OK={},settings,rules;
+let map,OM,gl,GPU,OK={},settings,rules,fast;
 const metas={};               // newest run of each model grid
 
 /* ───────── Model runs ───────── */
-async function meta(dom,maxAge=9e4){
+async function meta(dom,maxAge=12e5){
   const c=metas[dom];if(c&&Date.now()-c.got<maxAge)return c;
   if(c?.p)return c.p;
-  const p=get(`${S3}/${dom}/latest.json`,{cache:'no-cache'}).then(j=>metas[dom]={dom,got:Date.now(),ref:Date.parse(j.reference_time),times:[...new Set(j.valid_times)].map(t=>Date.parse(t)).sort((a,b)=>a-b),vars:new Set(j.variables)});
-  if(c)c.p=p;try{return await p}finally{if(c)delete c.p}
+  const p=(early[dom]||get(`${S3}/${dom}/latest.json`,{cache:'no-cache'})).then(j=>{const ref=Date.parse(j.reference_time),o=metas[dom];if(o&&o.ref===ref){o.got=Date.now();return o}
+    const m=metas[dom]={dom,got:Date.now(),ref,times:[...new Set(j.valid_times)].map(t=>Date.parse(t)).sort((a,b)=>a-b),vars:new Set(j.variables)};if(fast)fast.sizes(m);return m});
+  delete early[dom];if(c)c.p=p;try{return await p}finally{if(c)delete c.p}
 }
+/* The newest-run files are requested before the map code has even arrived. */
+const early={};for(const d of(M[S.model]||M.gfs).doms){early[d]=get(`${S3}/${d}/latest.json`,{cache:'no-cache'});early[d].catch(()=>{delete early[d]})}
 const has=(m,v)=>v==='tot_snow'?m.vars.has('snowfall_water_equivalent'):v==='tot_rain'?m.vars.has('precipitation'):OM.variableAvailable(v,m.vars,rules);
 const gridFor=(model,v)=>model.doms.map(d=>metas[d]).find(m=>m&&has(m,v));
 const offers=(model,layer)=>!!gridFor(model,layer.key||layer.v[0][0]);
@@ -384,7 +401,16 @@ function makeRules(){
     for(let i=0;i<o.length;i++){let sn=0;if(k==='snowfall_water_equivalent')sn=b[i];else if(k==='rain')sn=Math.max(0,p[i]-b[i]);else if(k)sn=p[i]*clamp((1.5-b[i])/2,0,1);
       o[i]=(wantSnow?sn:Math.max(0,p[i]-sn))/dt}return{values:o,directions:undefined}};
   const base={provides:{directions:false,barbs:false},usesDeltaTime:true,scaleFactor:200};
-  return[{...base,pattern:/^mb_rain$/,getSourceVars:src,process:split(false)},
+  const mark=(v,st)=>{if(!(v>st[0][0]))return-1;let i=1;while(i<st.length&&v>st[i][0])i++;return i===st.length?i-1:i-1+(v-st[i-1][0])/(st[i][0]-st[i-1][0])};
+  /* Rain, snow and ice packed into one field: 0-9 rain, 20+ snow, 40+ ice, each on its own colour ramp. */
+  const type={provides:{directions:false,barbs:false},usesDeltaTime:true,scaleFactor:1000,pattern:/^mb_type$/,
+    getSourceVars:c=>{const s=src(c);return s&&c.stored.has('categorical_freezing_rain')?[...s,'categorical_freezing_rain']:s},
+    process:(a,c)=>{const k=how(c.stored),p=a[0],b=k?a[1]:null,z=c.stored.has('categorical_freezing_rain')?a[a.length-1]:null,dt=c.deltaTimeHours||1,o=new Float32Array(p.length);
+      for(let i=0;i<o.length;i++){const q=p[i];if(q!==q){o[i]=NaN;continue}if(q<=.02){o[i]=-1;continue}
+        const sn=k==='snowfall_water_equivalent'?b[i]:k==='rain'?Math.max(0,q-b[i]):k?q*clamp((1.5-b[i])/2,0,1):0,r=Math.max(0,q-sn)/dt,s=sn/dt;let e;
+        if(z&&z[i]>.5&&(e=mark(q/dt,R.ice))>=0)o[i]=40+e;else if(s>=r&&(e=mark(s,R.snow))>=0)o[i]=20+e;else o[i]=mark(r,R.rain)}
+      return{values:o,directions:undefined}}};
+  return[type,{...base,pattern:/^mb_rain$/,getSourceVars:src,process:split(false)},
    {...base,pattern:/^mb_snow$/,getSourceVars:c=>how(c.stored)?src(c):null,process:split(true)},
    {...base,pattern:/^mb_ice$/,getSourceVars:({stored:t})=>t.has('categorical_freezing_rain')?['categorical_freezing_rain',...(t.has('precipitation')?['precipitation']:[])]:null,
     process:([z,p],c)=>{const o=new Float32Array(z.length),dt=c.deltaTimeHours||1;for(let i=0;i<o.length;i++)o[i]=z[i]>.5?(p?p[i]/dt:.6):z[i]*0;return{values:o,directions:undefined}}},
@@ -397,24 +423,42 @@ function ramp(st,n=16){const bp=[],co=[];for(let i=0;i<st.length;i++){const[a,c,
 
 /* Totals: read every step from the run start and add them up, remembering the running sum. */
 const sums=new Map();
-function addTotals(reader){
-  const read=reader.readVariable.bind(reader);
+function addReader(reader){
+  fast=makeLoader({OM,rd:reader,metas,rules,cap:small?13e7:45e7});const read=fast.read,stock=reader.readVariable.bind(reader);
+  const one=(url,v,r,sig,ctx)=>read(url,v,r,sig,ctx).catch(e=>{if(e.name==='AbortError'||sig?.aborted||e.gone)throw e;console.warn('fast read failed',e);return stock(url,v,r,sig,ctx)});
   reader.readVariable=async(url,v,ranges,signal,ctx)=>{
-    if(!v.startsWith('tot_'))return read(url,v,ranges,signal,ctx);
+    if(!v.startsWith('tot_'))return one(url,v,ranges,signal,ctx);
     const u=url.replace(/^om:\/\//,'').split('?')[0],dom=u.split('data_spatial/')[1].split('/')[0],m=metas[dom];
     const tm=u.match(/(\d{4}-\d\d-\d\d)T(\d\d)(\d\d)\.om/),to=m.times.indexOf(Date.parse(`${tm[1]}T${tm[2]}:${tm[3]}Z`));
-    const sv=v==='tot_snow'?'snowfall_water_equivalent':'precipitation',key=[dom,m.ref,v,JSON.stringify(ranges)].join('|');
+    const sv=totVar(v),key=[dom,m.ref,v,JSON.stringify(ranges)].join('|');
     let list=sums.get(key);if(!list){if(sums.size>1)sums.delete(sums.keys().next().value);sums.set(key,list=[])}
     let best=null;for(const q of list)if(q.i<=to&&(!best||q.i>best.i))best=q;
     let i=best?best.i+1:1,sum=best?best.sum.slice():null;
-    while(i<=to){const idx=[];for(let k=0;k<6&&i<=to;k++)idx.push(i++);
-      const got=await Promise.all(idx.map(j=>{const url=omUrl(m,j,sv).slice(5).split('?')[0];return read(url,sv,ranges,signal,{...ctx,deltaTimeHours:stepH(m,j)}).then(d=>[d.values,stepH(m,j)],e=>{if(signal?.aborted||e.name==='AbortError')throw e;return null})}));
+    while(i<=to){const idx=[];for(let k=0;k<12&&i<=to;k++)idx.push(i++);
+      const got=await Promise.all(idx.map(j=>one(omUrl(m,j,sv).slice(5).split('?')[0],sv,ranges,signal,{...ctx,deltaTimeHours:stepH(m,j)}).then(d=>[d.values,stepH(m,j)],e=>{if(signal?.aborted||e.name==='AbortError')throw e;return null})));
       for(const g of got){if(!g)continue;const[a,dt]=g;if(!sum)sum=new Float32Array(a.length);for(let k=0;k<a.length;k++)sum[k]+=a[k]*dt}
-      busy(true,`Adding up ${Math.round((m.times[Math.min(i-1,to)]-m.times[0])/36e5)} of ${Math.round((m.times[to]-m.times[0])/36e5)} hours`)}
+      if(i<=to)busy(true,`Adding up ${Math.round((m.times[i-1]-m.times[0])/36e5)} of ${Math.round((m.times[to]-m.times[0])/36e5)} hours`)}
     if(!sum)throw Error('No totals yet');
     if(!list.some(q=>q.i===to)){list.push({i:to,sum});if(list.length>(small?5:12))list.splice(1,1)}
     return{values:sum.slice(),directions:undefined}}
 }
+const totVar=v=>v==='tot_snow'?'snowfall_water_equivalent':'precipitation';
+
+/* ───────── Loading the whole run ahead of time ───────── */
+const run={id:0,ok:new Set(),n:0,key:''};
+const loaded=i=>run.ok.has(i);
+/* Newest pass first: every 6th hour across the run, then the gaps, always starting near the hour on screen. */
+async function loadRun(){
+  const list=plan(T.i).out;if(!list.length||!S.ahead||S.base!=='models')return;
+  const k=[S.model,S.layer,S.smooth,list.map(q=>q.m.dom+q.m.ref+JSON.stringify(fast.last[q.m.dom]?.ranges)).join()].join('|');if(k===run.key)return;
+  const id=++run.id,dead=()=>run.id!==id;run.key=k;run.ok=new Set();const all=[];for(let i=T.min;i<T.times.length;i++)all.push(i);run.n=all.length;
+  const coarse=all.length>60?6:1,near=T.i,rank=i=>(Math.abs(i-near)<=3?0:(T.times[i]-T.times[0])/36e5%coarse===0?1:Math.abs(i-near)<=48?2:3);
+  all.sort((a,b)=>rank(a)-rank(b)||Math.abs(a-near)-Math.abs(b-near));let at=0,bad=0;
+  const work=async()=>{while(at<all.length&&!dead()&&bad<12){const i=all[at++];try{await Promise.all(plan(i).out.map(q=>fast.warm(q.m,q.i,q.v.startsWith('tot_')?totVar(q.v):q.v,dead)));if(dead())return;run.ok.add(i)}catch(e){if(dead())return;bad++}progress()}};
+  front();await Promise.all(Array.from({length:14},work));if(!dead()){progress(true);setTimeout(()=>!dead()&&warmFavourites(),400)}}
+let progT=0;function progress(end){const t=performance.now();if(!end&&t-progT<160)return;progT=t;if(T.kind==='model'){front();if(!$('play').classList.contains('busy'))clock()}}
+/* Once this run is in, get the other popular models ready to open at a tap. */
+let warmed=0;async function warmFavourites(){if(warmed)return;warmed=1;for(const id of['hrrr','euro','gfs','rrfs','icon','nbm','gem'])for(const d of M[id].doms)await meta(d).then(m=>fast.sizes(m)).catch(()=>{})}
 
 /* ───────── Time line ───────── */
 const T={note:'',times:[],i:0,min:0,playing:false,kind:'model',move:null};
@@ -424,7 +468,7 @@ function clock(note){
   if(t==null){b.textContent=note&&T.note!==note?b.textContent==='\u00a0'?'Loading':b.textContent:'Waiting for data';sm.textContent=note||T.note||'';return}
   b.textContent=T.kind==='model'?`${wd(t)}, ${md(t)}, ${hm(t)}`:`${wd(t)}, ${hmm(t)}`;
   if(!note){const d=(t-Date.now())/36e5;
-    if(T.kind==='model')note=Math.abs(d)<.75?'About now':d<0?`${Math.round(-d)} h ago`:d<48?`In ${Math.round(d)} h`:`In ${(d/24).toFixed(1).replace('.0','')} days`;
+    if(T.kind==='model')note=(run.n&&run.ok.size<run.n&&S.ahead&&run.key?`Loading the run, ${Math.round(run.ok.size/run.n*100)}%. `:'')+(Math.abs(d)<.75?'About now':d<0?`${Math.round(-d)} h ago`:d<48?`In ${Math.round(d)} h`:`In ${(d/24).toFixed(1).replace('.0','')} days`);
     else note=T.i===T.times.length-1?`Newest picture, ${ago(t)}`:ago(t)[0].toUpperCase()+ago(t).slice(1)}
   sm.textContent=note;$('seek').setAttribute('aria-valuetext',b.textContent);
 }
@@ -434,11 +478,12 @@ function busy(on,note){$('play').classList.toggle('busy',on);if(on&&note)clock(n
 /* The time line is drawn like a front on a weather map: warm front for what has played, cold front for what's next. */
 function front(){
   const el=$('front'),W=el.clientWidth,H=50;if(!W)return;el.replaceChildren();el.setAttribute('viewBox',`0 0 ${W} ${H}`);
-  const n=T.times.length;if(n<2){el.append(s('path',{d:`M9 24H${W-9}`,stroke:'var(--line)','stroke-width':3,'stroke-linecap':'round'}));return}const t0=T.times[T.min],t1=T.times[n-1],pad=9,X=t=>pad+(W-2*pad)*(t-t0)/(t1-t0),y=24,cx=X(T.times[T.i]);
+  const n=T.times.length;if(n<2){el.append(s('path',{d:`M9 24H${W-9}`,stroke:'var(--line)','stroke-width':3,'stroke-linecap':'round'}));return}const t0=T.times[T.min],t1=T.times[n-1],pad=9,X=t=>pad+(W-2*pad)*(t-t0)/(t1-t0),y=24,cx=X(T.times[T.i]),all=T.kind!=='model'||!S.ahead||(run.n>0&&run.ok.size>=run.n);
   const st=30,r=7;
-  el.append(s('path',{d:`M${pad} ${y}H${cx}`,stroke:'var(--warm)','stroke-width':3,'stroke-linecap':'round'}),s('path',{d:`M${cx} ${y}H${W-pad}`,stroke:'var(--cold)','stroke-width':3,'stroke-linecap':'round'}));
-  let w='',c='';for(let x=pad+st/2;x<W-pad;x+=st){if(x+r<cx-7)w+=`M${x-r} ${y}a${r} ${r} 0 0 1 ${2*r} 0z`;else if(x-r>cx+7)c+=`M${x-r} ${y}l${r} ${-r*1.35}l${r} ${r*1.35}z`}
-  el.append(s('path',{d:w,fill:'var(--warm)'}),s('path',{d:c,fill:'var(--cold)'}));
+  el.append(s('path',{d:`M${pad} ${y}H${cx}`,stroke:'var(--warm)','stroke-width':3,'stroke-linecap':'round'}),s('path',{d:`M${cx} ${y}H${W-pad}`,stroke:all?'var(--cold)':'var(--line)','stroke-width':3,'stroke-linecap':'round'}));
+  if(!all){let d='';for(const i of run.ok){if(i<=T.i)continue;const a=X(i>0?(T.times[i]+T.times[i-1])/2:T.times[i]),b=X(i<n-1?(T.times[i]+T.times[i+1])/2:T.times[i]);d+=`M${Math.max(cx,a).toFixed(1)} ${y}H${b.toFixed(1)}`}if(d)el.append(s('path',{d,stroke:'var(--cold)','stroke-width':3}))}
+  let w='',c='',c0='';const near=x=>{const t=t0+(x-pad)/(W-2*pad)*(t1-t0);let i=T.times.findIndex(q=>q>=t);return loaded(i)||loaded(i-1)};for(let x=pad+st/2;x<W-pad;x+=st){if(x+r<cx-7)w+=`M${x-r} ${y}a${r} ${r} 0 0 1 ${2*r} 0z`;else if(x-r>cx+7){const q=`M${x-r} ${y}l${r} ${-r*1.35}l${r} ${r*1.35}z`;if(all||near(x))c+=q;else c0+=q}}
+  el.append(s('path',{d:w,fill:'var(--warm)'}),s('path',{d:c,fill:'var(--cold)'}),s('path',{d:c0,fill:'var(--line)'}));
   if(T.kind==='model'){
     const d=new Date(t0);d.setHours(24,0,0,0);const px=(W-2*pad)*864e5/(t1-t0),ev=px<16?3:px<34?2:1;let k=0;
     for(;+d<t1;d.setDate(d.getDate()+1),k++){const x=X(+d);el.append(s('path',{d:`M${x} ${y+4}v5`,stroke:'var(--line)','stroke-width':1.5}));const mid=x+px/2;
@@ -448,13 +493,15 @@ function front(){
   el.append(s('circle',{cx,cy:y,r:9,fill:'var(--ink)',stroke:'var(--panel)','stroke-width':3}));
 }
 let seekT;
-async function go(i,o={}){i=clamp(i,T.min,T.times.length-1);T.i=i;$('seek').value=i;clock();front();if(T.kind==='model'){clearTimeout(seekT);if(o.now)return draw(o);seekT=setTimeout(()=>draw(o),90)}else frames.show(i)}
+/* While the run is still arriving, play skips along the hours that are already here. */
+const nextUp=()=>{for(let i=T.i+1;i<T.times.length&&i<T.i+13;i++)if(loaded(i))return i;return T.i+1};
+async function go(i,o={}){i=clamp(i,T.min,T.times.length-1);T.i=i;$('seek').value=i;clock();front();if(T.kind==='model'){clearTimeout(seekT);if(o.now)return draw(o);if(loaded(i))return drawNow(o);seekT=setTimeout(()=>draw(o),70)}else frames.show(i)}
 async function play(on){
   T.playing=on;$('play').firstElementChild.firstElementChild.setAttribute('href',on?'#i-pause':'#i-play');$('play').setAttribute('aria-label',on?'Pause':'Play');
   if(!on)return;const id=play.id=(play.id||0)+1;
   if(T.kind!=='model')frames.all();
   while(T.playing&&play.id===id){
-    const last=T.i>=T.times.length-1,nx=last?T.min:T.i+1,gap=T.kind==='model'?480:last?1100:260,t0=performance.now();
+    const last=T.i>=T.times.length-1,nx=last?T.min:T.kind==='model'?nextUp():T.i+1,gap=T.kind==='model'?S.smooth?420:230:last?1100:260,t0=performance.now();
     if(last&&T.kind==='model')await new Promise(r=>setTimeout(r,900));
     if(!T.playing||play.id!==id)break;
     if(T.kind==='model')await go(nx,{now:true,fade:gap,quiet:true});else await go(nx);
@@ -465,13 +512,13 @@ async function play(on){
 let pool=[],isoLayer,drawN=0,painted=[],stop;
 const layerShown=(id,on)=>{if(map.getLayer(id))map.setLayoutProperty(id,'visibility',on?'visible':'none')};
 const curModel=()=>M[S.model],curLayer=()=>L[S.layer];
-function plan(){
-  const mo=curModel(),la=curLayer(),out=[];let main;
-  for(const[v,c]of la.v){const m=gridFor(mo,v);if(!m)continue;
-    const t=T.times[T.i];let i=m.times.indexOf(t);if(i<0||(la.acc&&i<1))continue;
-    const q={m,i,v,url:omUrl(m,i,v,`&interpolation=${la.smooth?'monotone':'linear'}`)};out.push(q);main??=q}
+function plan(at=T.i){
+  const mo=curModel(),la=curLayer(),out=[],packed=la.id==='ptype'&&!S.smooth;let main;
+  for(const[v,c]of packed?[['mb_type'],['mb_ice']]:la.v){if(packed&&v==='mb_ice'&&main?.m===gridFor(mo,v))continue;const m=gridFor(mo,v);if(!m)continue;
+    const t=T.times[at];let i=m.times.indexOf(t);if(i<0||(la.acc&&i<1))continue;
+    const q={m,i,v,url:omUrl(m,i,v,`&interpolation=${!S.smooth?'nearest':la.smooth?'monotone':'linear'}`)};out.push(q);main??=q}
   const isoV=la.iso?la.v[0][0]:S.iso?'pressure_msl':null;let iso;
-  if(isoV){const m=gridFor(mo,isoV),i=m?.times.indexOf(T.times[T.i]);if(m&&i>=0)iso=omUrl(m,i,isoV,`&interpolation=monotone&contours=true&intervals=${la.iso>1?la.iso:4}`)}
+  if(isoV){const m=gridFor(mo,isoV),i=m?.times.indexOf(T.times[at]);if(m&&i>=0)iso=omUrl(m,i,isoV,`&interpolation=${S.smooth?'monotone':'linear'}&contours=true&intervals=${la.iso>1?la.iso:4}`)}
   return{out,iso}}
 function viewBounds(){const b=map.getBounds();let w=b.getWest(),e=b.getEast(),so=clamp(b.getSouth(),-85,85),n=clamp(b.getNorth(),-85,85);
   if(e-w>=359||S.globe)return[-180,S.globe?-85:so,180,S.globe?85:n];const N=x=>((x+540)%360+360)%360-180;w=N(w);e=N(e);return[w,so,e,n]}
@@ -479,8 +526,8 @@ async function draw(o={}){
   if(S.base!=='models'||!GPU)return;const n=++drawN,{out,iso}=plan(),la=curLayer();
   OM.updateCurrentBounds(viewBounds());
   if(!out.length){pool.forEach(g=>layerShown(g.id,false));layerShown('iso',false);painted=[];busy(false);return}
-  if(!o.quiet)busy(true);stop?.abort();stop=new AbortController();const sig=stop.signal;
-  const jobs=pool.map((g,k)=>{const q=out[k];if(!q)return null;g.setFadeMs(calm?0:o.fade??220);return g.prepareUrl(q.url,sig)});
+  if(!o.quiet&&!loaded(T.i))busy(true);stop?.abort();stop=new AbortController();const sig=stop.signal;
+  const jobs=pool.map((g,k)=>{const q=out[k];if(!q)return null;g.setFadeMs(calm||!S.smooth?0:o.fade??220);return g.prepareUrl(q.url,sig)});
   const isoJob=iso?isoLayer.prepareUrl(iso,sig):null;
   const res=await Promise.allSettled([...jobs,isoJob]);if(n!==drawN)return;
   const failed=res[0].status==='rejected';
@@ -490,15 +537,19 @@ async function draw(o={}){
   painted=failed?[]:out;painted.id=S.model;pool.forEach(g=>g.setOpacity(S.op));busy(false);map.triggerRepaint();if(!$('spot').hidden&&spotAt)atSpot(spotAt.lat,spotAt.lon,spotAt.name,true);
   if(failed&&res[0].reason?.name!=='AbortError'){console.warn(res[0].reason);if(!navigator.onLine)toast('You’re offline. The map will catch up when you reconnect.');else clock('This hour didn’t load. Try the next one.')}
 }
+/* Scrubbing: draw the newest spot asked for, one at a time, and never sit waiting on an hour already passed. */
+let drawing=null,again=false;
+async function drawNow(o){if(drawing&&drawing.ready&&loaded(T.i)){again=o;return}
+  const me=drawing={ready:loaded(T.i)};try{await draw(o)}finally{if(drawing===me){drawing=null;if(again){const q=again;again=false;drawNow(q)}}}}
 async function useModel(id,o={}){
   const mo=M[id];if(!mo)return;const was=T.kind==='model'?T.times[T.i]:null;keep('model',id);heading();pool.forEach(g=>g.setOpacity(S.op*(id===painted.id?1:.3)));
   busy(true,`Getting the newest ${mo.n} run`);
-  const got=await Promise.allSettled(mo.doms.map(d=>meta(d,o.force?0:9e4)));if(S.model!==id||S.base!=='models')return;
+  const got=await Promise.allSettled(mo.doms.map(d=>meta(d,o.force?0:12e5)));if(S.model!==id||S.base!=='models')return;
   if(!mo.doms.some(d=>metas[d])){drawN++;busy(false);pool.forEach(g=>layerShown(g.id,false));layerShown('iso',false);painted=[];spot(null);cover({});const back=T.times[T.i];T.times=[];T.note=navigator.onLine?'Didn’t load. Retrying in 30 s':'You’re offline. Retrying in 30 s';clock();front();setTimeout(()=>S.model===id&&S.base==='models'&&!T.times.length&&useModel(id,{time:back}),3e4);return}
   if(!offers(mo,curLayer())){const f=LAYERS.find(l=>l.id==='ptype'&&offers(mo,l))||LAYERS.find(l=>offers(mo,l));if(!o.quiet)toast(`${mo.n} doesn’t have ${curLayer().n.toLowerCase()}. Showing ${f.n.toLowerCase()}.`);S.layer=f.id}
   const la=curLayer(),g=gridFor(mo,la.key||la.v[0][0]),want=o.time??was??Date.now();
   let i=g.times.findIndex(t=>t>=want-9e5);if(i<0)i=g.times.length-1;
-  setTimes(g.times,i,'model',la.acc?1:0);heading();pills();legend();cover(mo,o.fly);await draw(o)}
+  run.id++;run.key='';run.ok=new Set();run.n=0;setTimes(g.times,i,'model',la.acc?1:0);heading();pills();legend();cover(mo,o.fly);await draw(o);loadRun();if(Date.now()-g.got>9e4)refreshModel()}
 function useLayer(id){const la=L[id];if(!offers(curModel(),la)){const to=NEED[id]&&offersMaybe(NEED[id],la)?NEED[id]:null;const pick=to||MODELS.find(m=>m.doms.some(d=>metas[d])&&offers(m,la))?.id||'gfs';S.layer=id;store.set('layer',id);toast(`Switched to ${M[pick].n}, which has ${la.n.toLowerCase()}.`);return useModel(pick,{fly:true,quiet:true})}
   keep('layer',id);return useModel(S.model,{quiet:true})}
 const offersMaybe=(id,la)=>!M[id].doms.some(d=>metas[d])||offers(M[id],la);
@@ -516,7 +567,7 @@ const frames={list:[],on:-1,lid:0,
     for(const f of old.values())this.drop(f);this.list=next;this.op=op;this.on=-1},
   drop(f){(f.ids||[]).forEach(id=>{if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id)});f.ids=null},
   load(f){if(!f||f.ids)return;f.ids=f.src.map(q=>{const id='rf'+(++this.lid);map.addSource(id,{type:'raster',tiles:[q.url],tileSize:256,maxzoom:q.max||12,...(q.bounds?{bounds:q.bounds}:{})});
-    map.addLayer({id,type:'raster',source:id,paint:{'raster-opacity':0,'raster-fade-duration':0,'raster-opacity-transition':{duration:0},'raster-resampling':q.smooth?'linear':'nearest'}},'cover');return id})},
+    map.addLayer({id,type:'raster',source:id,paint:{'raster-opacity':0,'raster-fade-duration':0,'raster-opacity-transition':{duration:0},'raster-resampling':S.smooth?'linear':'nearest'}},'cover');return id})},
   all(){this.list.forEach(f=>this.load(f))},
   show(i){const f=this.list[i];this.load(f);this.on=i;for(const g of this.list)(g.ids||[]).forEach(id=>map.setPaintProperty(id,'raster-opacity',g===f?this.op:0))},
   clear(){this.list.forEach(f=>this.drop(f));this.list=[]}};
@@ -647,6 +698,7 @@ function optSheet(){const re=()=>optSheet();
   const r=(t,sub,ctl)=>h('div',{class:'row'},h('span',{class:'m'},h('b',{},t),sub&&h('small',{},sub)),ctl);
   sheet('opt','Map options',segm([['us','°F, mph, inches'],['si','°C, km/h, cm']],S.units,v=>{keep('units',v);re();legend();if(S.place)delete fcCache.k}),
    h('h3',{},'Model map'),h('div',{class:'row'},h('label',{class:'m'},h('b',{},'Color strength'),h('input',{type:'range',class:'op',min:20,max:100,value:S.op*100,on:{input:e=>{keep('op',e.target.value/100);pool.forEach(p=>p.setOpacity(S.op));map.triggerRepaint()}}}))),
+   r('Smooth colors','Blends the model’s squares and the hours between them. Off shows the raw model.',tgl(S.smooth,v=>{keep('smooth',v);run.key='';if(S.base==='models')draw().then(loadRun);else{frames.clear();S.base==='radar'?useRadar():useSat()}},'Smooth colors')),r('Load the whole run','Gets every hour ready at once. Uses more data.',tgl(S.ahead,v=>{keep('ahead',v);run.id++;run.key='';run.ok=new Set();front();clock();if(v)loadRun()},'Load the whole run')),
    r('Moving wind','Shown on wind, jet stream and waves',tgl(S.flow,v=>{keep('flow',v);draw()},'Moving wind')),r('Pressure lines','Draws highs and lows over any layer',tgl(S.iso,v=>{keep('iso',v);draw()},'Pressure lines')),
    r('Storm layers on model maps','Shows warnings on top of the model',tgl(S.hazModels,v=>{keep('hazModels',v);showHz()},'Storm layers on model maps')),r('Globe',null,tgl(S.globe,v=>{keep('globe',v);map.setProjection({type:v?'globe':'mercator'});draw()},'Globe')),
    h('h3',{},'Where the data comes from'),h('p',{class:'dimt'},'Model grids and forecasts: ',lk('https://open-meteo.com/','Open-Meteo'),' (CC BY 4.0), from NOAA, ECMWF, DWD, Environment Canada, the UK Met Office, Météo-France, JMA, CMA and others. Radar and storm reports: ',lk('https://mesonet.agron.iastate.edu/','Iowa Environmental Mesonet'),' and ',lk('https://www.rainviewer.com/','RainViewer'),'. Satellite: ',lk('https://earthdata.nasa.gov/gibs','NASA GIBS'),'. Warnings, outlooks and hurricanes: ',lk('https://www.weather.gov/','National Weather Service'),'. Base map: ',lk('https://openfreemap.org/','OpenFreeMap'),', ',lk('https://www.openstreetmap.org/copyright','OpenStreetMap'),'.'),
@@ -686,7 +738,8 @@ async function atSpot(lat,lon,name,again){spotAt={lat,lon,name};const pt=map.pro
   if(!again)setPlace({lat,lon,name});
   const seen=new Set(),hz=map.queryRenderedFeatures([[pt.x-5,pt.y-5],[pt.x+5,pt.y+5]],{layers:Object.keys(HZ).filter(hzOn).flatMap(k=>['fill','dot'].map(t=>`hz-${k}-${t}`)).filter(i=>map.getLayer(i))}).filter(f=>{const k=f.properties.name;if(seen.has(k))return false;seen.add(k);return true}).slice(0,4);
   let val='',what='';if(S.base==='models'&&painted.length){const la=curLayer(),z=map.getZoom();const vs=await Promise.all(painted.map(q=>OM.getValueFromLatLong(lat,lon,q.url,z).catch(()=>null)));
-    if(la.id==='ptype'){const g=i=>vs[painted.findIndex(q=>q.v===i)]?.value,r=g('mb_rain'),sn=g('mb_snow'),z0=g('mb_ice');if(r==null||isNaN(r)){val='–';what='Outside this model'}else{const top=z0>.1?['Freezing rain',z0]:sn>r&&sn>.03?['Snow',sn]:r>.05?['Rain',r]:null;val=top?top[0]:'Dry';what=top?(top[0]==='Snow'?`${fmt('cm',top[1])} per hour`:fmt('rate',top[1])):`${curModel().n}, ${hm(T.times[T.i])}`}}
+    if(la.id==='ptype'&&painted.some(q=>q.v==='mb_type')){const x=vs[painted.findIndex(q=>q.v==='mb_type')]?.value,z=vs[painted.findIndex(q=>q.v==='mb_ice')]?.value;if(x==null||isNaN(x)){val='–';what='Outside this model'}else{const back=(e,st)=>{const i=clamp(Math.floor(e),0,st.length-2);return st[i][0]+(st[i+1][0]-st[i][0])*(e-i)},t=x>=40?['Freezing rain',back(x-40,R.ice)]:z>.1?['Freezing rain',z]:x>=20?['Snow',back(x-20,R.snow)]:x>=0?['Rain',back(x,R.rain)]:null;val=t?t[0]:'Dry';what=t?(t[0]==='Snow'?`${fmt('cm',t[1])} per hour`:fmt('rate',t[1])):`${curModel().n}, ${hm(T.times[T.i])}`}}
+    else if(la.id==='ptype'){const g=i=>vs[painted.findIndex(q=>q.v===i)]?.value,r=g('mb_rain'),sn=g('mb_snow'),z0=g('mb_ice');if(r==null||isNaN(r)){val='–';what='Outside this model'}else{const top=z0>.1?['Freezing rain',z0]:sn>r&&sn>.03?['Snow',sn]:r>.05?['Rain',r]:null;val=top?top[0]:'Dry';what=top?(top[0]==='Snow'?`${fmt('cm',top[1])} per hour`:fmt('rate',top[1])):`${curModel().n}, ${hm(T.times[T.i])}`}}
     else{const v=vs[0]?.value;val=fmt(la.u,v);what=v==null||isNaN(v)?'No data here':la.n;const d=vs[0]?.direction;if(d!=null&&/wind|jet/.test(la.id))what+=` from the ${['north','northeast','east','southeast','south','southwest','west','northwest'][Math.round((d%360)/45)%8]}`}}
   if(spotAt.lat!==lat)return;
   spot([h('header',{},h('div',{style:'flex:1'},h('div',{style:'font-weight:600;font-size:17px;line-height:1.25'},name),what&&h('div',{class:'dimt',style:'margin:2px 0 0'},what)),val&&h('div',{class:'big'},val),h('button',{class:'x',type:'button','aria-label':'Close',on:{click:()=>spot(null)}},ic('x'))),
@@ -807,12 +860,13 @@ function setMode(m,quiet){
 
 /* ───────── Keeping everything fresh ───────── */
 async function refreshModel(){if(S.base!=='models')return;const mo=curModel(),la=curLayer(),g=gridFor(mo,la.key||la.v[0][0]),was=g?.ref;await Promise.allSettled(mo.doms.map(d=>meta(d,9e4)));if(mo!==curModel()||S.base!=='models')return;const n=gridFor(mo,la.key||la.v[0][0]);if(!n)return;
-  if(!was||n.ref!==was){const t=T.times[T.i];let i=n.times.findIndex(x=>x>=(t??Date.now()));if(i<0)i=n.times.length-1;sums.clear();setTimes(n.times,i,'model',la.acc?1:0);heading();await draw();if(was)toast(`New ${mo.n} run from ${hm(n.ref)}`)}}
+  if(!was||n.ref!==was){const t=T.times[T.i];let i=n.times.findIndex(x=>x>=(t??Date.now()));if(i<0)i=n.times.length-1;sums.clear();run.ok=new Set();run.key='';setTimes(n.times,i,'model',la.acc?1:0);heading();await draw();loadRun();if(was)toast(`New ${mo.n} run from ${hm(n.ref)}`)}}
 const due={};
 function tick(){if(document.hidden||!map)return;const t=Date.now(),run=(k,ms,f)=>{if(t-(due[k]||0)>=ms){due[k]=t;f()}};
   run('model',12e4,refreshModel);if(S.base==='radar'&&!T.playing)run('radar',12e4,()=>useRadar({quiet:true}));if(S.base==='sat'&&!T.playing)run('sat',3e5,()=>useSat({quiet:true}));
   for(const k in HZ)if(hzOn(k))loadHz(k);if(!T.playing&&!$('play').classList.contains('busy'))clock()}
 
+let moveT;
 /* ───────── Start ───────── */
 async function start(){
   const fail=m=>{$('bootP').textContent=m;$('bootP').after(h('button',{class:'pill',type:'button','aria-pressed':'true',on:{click:()=>location.reload()}},'Try again'))};
@@ -822,7 +876,8 @@ async function start(){
   gl=gl.Map?gl:gl.default;OK=gpu.detectGpuSupport();if(!OK.webgl2)return fail('This browser can’t draw the map because WebGL2 is off. Update your browser or try Chrome or Safari.');
   rules=makeRules();settings={...OM.defaultOmProtocolSettings,colorScales:{...OM.defaultOmProtocolSettings.colorScales},maxStatesWithData:8,maxStateBytes:small?11e7:3e8,fileReaderConfig:{...OM.defaultOmProtocolSettings.fileReaderConfig,derivationRules:rules}};
   for(const l of LAYERS)for(const[v,r]of l.v)settings.colorScales[v]=ramp(R[r]);
-  addTotals(OM.getProtocolInstance(settings).omFileReader);
+  const cat=(st,o)=>st.map(([,x,q=1],i)=>[i+o,x,q]);settings.colorScales.mb_type=ramp([...cat(R.rain,0),...cat(R.snow,20),...cat(R.ice,40)],24);
+  addReader(OM.getProtocolInstance(settings).omFileReader);
   const p=S.place;map=new gl.Map({container:'map',style:styleOf(),center:p?[p.lon,p.lat]:[-94,38.5],zoom:p?5:innerWidth<600?2.9:3.9,minZoom:1.2,maxZoom:12.5,attributionControl:false,dragRotate:false,pitchWithRotate:false,fadeDuration:120,maxPitch:0});
   map.touchZoomRotate.disableRotation();map.addControl(new gl.AttributionControl({compact:true,customAttribution:'<a href="https://open-meteo.com/">Open-Meteo</a>, NOAA, <a href="https://openfreemap.org">OpenFreeMap</a>'}),'bottom-right');
   const pad=()=>map.setPadding(innerWidth<900?{top:112,bottom:210,left:0,right:0}:{top:90,bottom:170,left:0,right:0});pad();addEventListener('resize',pad);
@@ -837,12 +892,12 @@ async function start(){
   $('play').onclick=()=>play(!T.playing);$('prev').onclick=()=>{play(false);go(T.i-1)};$('next').onclick=()=>{play(false);go(T.i+1)};$('seek').addEventListener('input',e=>{if(T.playing)play(false);go(+e.target.value)});
   document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
   addEventListener('keydown',e=>{if(e.key==='Escape'){if(sheetName)closeSheet();else spot(null)}else if(/^(INPUT|BUTTON)$/.test(document.activeElement?.tagName))return;else if(e.key===' '){e.preventDefault();play(!T.playing)}else if(e.key==='ArrowRight'&&e.shiftKey)go(T.i+1);else if(e.key==='ArrowLeft'&&e.shiftKey)go(T.i-1)});
-  map.on('click',e=>{const w=e.lngLat.wrap();atSpot(w.lat,w.lng)});map.on('moveend',()=>{if(S.base==='models'&&!T.playing)draw({fade:0,quiet:true});if(sheetName==='storms')stormSheet()});
+  map.on('click',e=>{const w=e.lngLat.wrap();atSpot(w.lat,w.lng)});map.on('moveend',()=>{if(S.base==='models'&&!T.playing){draw({fade:0,quiet:true}).then(()=>{clearTimeout(moveT);moveT=setTimeout(loadRun,350)})}if(sheetName==='storms')stormSheet()});
   map.getCanvas().addEventListener('webglcontextrestored',()=>location.reload());
   addEventListener('resize',()=>{front();legend()});document.addEventListener('visibilitychange',()=>{if(!document.hidden){due.model=0;if(S.base!=='models')due[S.base]=0;tick()}});addEventListener('online',()=>{for(const k in due)due[k]=0;tick()});
   document.querySelector('#nav [data-mode=models]').setAttribute('aria-current','page');due.model=Date.now();
   $('boot').style.opacity=0;setTimeout(()=>$('boot').remove(),320);
-  await useModel(S.model);setInterval(tick,15e3);tick()}
+  await useModel(S.model);setInterval(tick,15e3);tick();if(!boxed)navigator.serviceWorker?.register('sw.js').catch(()=>{})}
 window.millibar={S,T,get map(){return map},setMode,useModel,useLayer,frames,go};
 start();
 </script>

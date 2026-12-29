@@ -1,26 +1,19 @@
 <!DOCTYPE html><meta charset="utf-8"><title>Speed test</title><meta name="robots" content="noindex"><pre id="o"></pre>
 <script type="module">
-const out=m=>document.getElementById('o').textContent+=m+'\n';
-const S3='https://openmeteo.s3.amazonaws.com/data_spatial';
-const log=[];const F=window.fetch.bind(window);
-window.fetch=async(u,o={})=>{const t=performance.now(),rq=u instanceof Request?u:null,url=rq?rq.url:String(u),h=new Headers(o.headers||rq?.headers),e={u:url.split('/').pop().slice(0,40),m:o.method||rq?.method||'GET',r:h.get('range')||''};const r=await F(u,o);e.s=r.status;e.t0=t;e.ttfb=performance.now()-t;e.len=+(r.headers.get('content-length')||0);log.push(e);return r};
-const p2=n=>String(n).padStart(2,'0');
-const path=(d,j,i)=>{const r=new Date(j.reference_time),t=new Date(j.valid_times[i]);return`${d}/${r.getUTCFullYear()}/${p2(r.getUTCMonth()+1)}/${p2(r.getUTCDate())}/${p2(r.getUTCHours())}${p2(r.getUTCMinutes())}Z/${t.getUTCFullYear()}-${p2(t.getUTCMonth()+1)}-${p2(t.getUTCDate())}T${p2(t.getUTCHours())}${p2(t.getUTCMinutes())}.om`};
-const dump=n=>{const by=log.reduce((a,e)=>a+e.len,0);out(`  ${log.length} requests, ${(by/1024).toFixed(0)} KB`);log.slice(0,n).forEach(e=>out(`   ${e.m} ${e.r} ${e.s} ttfb ${e.ttfb.toFixed(0)}ms len ${e.len}`));log.length=0};
-try{
- const OM=await import('https://unpkg.com/@openmeteo/weather-map-layer@0.4.0/dist/index.mjs');
- const rd=OM.getProtocolInstance({...OM.defaultOmProtocolSettings}).omFileReader;
- const cfg={ncep_gfs013:['precipitation',[{start:910,end:1300},{start:380,end:1060}]],ncep_hrrr_conus:['precipitation',null]};
- for(const d in cfg){const j=await(await F(`${S3}/${d}/latest.json`)).json();log.length=0;
-  for(const i of [6,7]){const u=`${S3}/${path(d,j,i)}`;const t=performance.now();const v=await rd.readVariable(u,cfg[d][0],cfg[d][1],undefined,{deltaTimeHours:1});out(`${d} step ${i} ${cfg[d][0]}: ${(performance.now()-t).toFixed(0)} ms, ${v.values.length} values, scale ${v.scaleFactor}`);dump(14);
-   const t2=performance.now();await rd.readVariable(u,'snowfall_water_equivalent',cfg[d][1],undefined,{deltaTimeHours:1});out(`  + snow ${(performance.now()-t2).toFixed(0)} ms`);dump(10)}
-  await rd.withReader(`${S3}/${path(d,j,6)}`,async r=>{out(`  children ${r.numberOfChildren()}`);for(const n of['precipitation','temperature_2m']){const c=await r.getChildByName(n);out(`  ${n} dims ${c.getDimensions()} chunks ${c.getChunkDimensions()} comp ${c.compression()} scale ${c.scaleFactor()}`);c.dispose()}});log.length=0;
-  // list whole run in one call
-  try{const pre=path(d,j,6).split('/').slice(0,5).join('/');const t=performance.now();const x=await(await F(`https://openmeteo.s3.amazonaws.com/?list-type=2&prefix=data_spatial/${pre}/`)).text();const n=[...x.matchAll(/<Size>(\d+)/g)].map(a=>+a[1]);out(`  list: ${n.length} files in ${(performance.now()-t).toFixed(0)} ms, sizes ${n.slice(0,3)}`)}catch(e){out('  list blocked '+e)}
-  for(const h of['https://s3.us-west-2.amazonaws.com/openmeteo','https://openmeteo.s3.us-west-2.amazonaws.com','https://openmeteo.s3.dualstack.us-west-2.amazonaws.com','https://s3.amazonaws.com/openmeteo']){try{const t=performance.now();const r=await F(`${h}/data_spatial/${path(d,j,6)}`,{headers:{Range:'bytes=0-99'}});out(`  ${h} ${r.status} ${(performance.now()-t).toFixed(0)} ms range ${r.headers.get('content-range')}`)}catch(e){out(`  ${h} blocked ${e}`)}}
-  try{const t=performance.now();const r=await F(`${S3}/${path(d,j,7)}`,{headers:{Range:'bytes=-65536'}});out(`  suffix range ${r.status} ${(performance.now()-t).toFixed(0)} ms ${r.headers.get('content-range')}`)}catch(e){out('  suffix blocked '+e)}
- }
- const e=performance.getEntriesByType('resource').filter(x=>/openmeteo/.test(x.name)).slice(-1)[0];out('protocol '+e?.nextHopProtocol);
+import{makeLoader,stats}from'./loader.js?t=2';
+const out=m=>document.getElementById('o').textContent+=m+'\n',S3='https://openmeteo.s3.amazonaws.com/data_spatial',p2=n=>String(n).padStart(2,'0');
+const url=(m,i)=>{const r=new Date(m.ref),t=new Date(m.times[i]);return`${S3}/${m.dom}/${r.getUTCFullYear()}/${p2(r.getUTCMonth()+1)}/${p2(r.getUTCDate())}/${p2(r.getUTCHours())}${p2(r.getUTCMinutes())}Z/${t.getUTCFullYear()}-${p2(t.getUTCMonth()+1)}-${p2(t.getUTCDate())}T${p2(t.getUTCHours())}${p2(t.getUTCMinutes())}.om`};
+try{const t00=performance.now();const OM=await import('./lib/weather-map-layer-0.4.0/index.mjs');out(`map code ${(performance.now()-t00).toFixed(0)} ms`);
+ const rd=OM.getProtocolInstance({...OM.defaultOmProtocolSettings}).omFileReader,metas={},L=makeLoader({OM,rd,metas,rules:OM.defaultDerivationRules,cap:3e8});
+ const US=[-140,-5,-48,62];
+ for(const[d,vars]of[['ncep_hrrr_conus',['precipitation','snowfall_water_equivalent','categorical_freezing_rain']],['ncep_gfs013',['precipitation','snowfall_water_equivalent']],['ncep_hrrr_conus',['temperature_2m']],['ncep_gfs013',['temperature_2m']],['ecmwf_ifs',['precipitation','snowfall_water_equivalent']],['dwd_icon_global_native',['precipitation','snowfall_water_equivalent']],['ncep_nbm_conus',['precipitation','snowfall_water_equivalent']],['ncep_gfs013',['wind_speed_10m']]]){try{
+  let t=performance.now();const j=await(await fetch(`${S3}/${d}/latest.json`)).json();const m=metas[d]??={dom:d,ref:Date.parse(j.reference_time),times:j.valid_times.map(x=>Date.parse(x)),vars:new Set(j.variables)};const a=performance.now()-t;
+  const g=OM.domainOptions.find(x=>x.value===d);await OM.GridFactory.preload?.(g.grid);const grid=OM.GridFactory.create(g.grid,null);let ranges=OM.getRanges(g.grid,US),runs=grid.getCoveringRuns?.(US);
+  const n0=stats.requests,b0=stats.bytes;t=performance.now();const now=Math.max(1,m.times.findIndex(x=>x>Date.now()));const v=await Promise.all(vars.map(q=>L.read(url(m,now),q,ranges,undefined,{deltaTimeHours:1,runs})));const f=performance.now()-t;let ok=0;for(const x of v[0].values)if(x===x)ok++;
+  t=performance.now();let at=1,bad=0,first48=0;const work=async()=>{while(at<m.times.length){const i=at++;await Promise.all(vars.map(q=>L.warm(m,i,q))).catch(e=>{bad++;if(bad<3)out('   '+e)});if(i===48)first48=performance.now()-t}};await Promise.all(Array.from({length:14},work));const w=performance.now()-t;
+  t=performance.now();for(let i=now+1;i<now+6;i++)await Promise.all(vars.map(q=>L.read(url(m,i),q,ranges,undefined,{deltaTimeHours:1,runs})));const dec=(performance.now()-t)/5;
+  out(`${d} ${vars[0]}: json ${a.toFixed(0)}, first map ${f.toFixed(0)} ms (${ok}/${v[0].values.length} values), whole run of ${m.times.length} in ${(w/1000).toFixed(1)} s, 48 steps ${(first48/1000).toFixed(1)} s, ${((stats.bytes-b0)/1e6).toFixed(1)} MB, ${stats.requests-n0} requests, failed ${bad}, then ${dec.toFixed(0)} ms per map`)}catch(e){out(d+' ERR '+(e.stack||e).slice(0,300))}}
 }catch(e){out('ERR '+(e.stack||e))}
+try{const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude=42.65&longitude=-73.76&hourly=temperature_2m&forecast_hours=1&models=ncep_rrfs_conus,ncep_aigfs025,ncep_hgefs025_ensemble_mean,ncep_nbm_conus,ecmwf_ifs,gem_hrdps_continental,ukmo_global_deterministic_10km,meteofrance_arpege_world,cma_grapes_global,icon_eu');out('forecast '+r.status+' '+(await r.text()).slice(0,700))}catch(e){out('forecast '+e)}
 out('DONE');
 </script>
