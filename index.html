@@ -27,7 +27,7 @@
 <link rel="modulepreload" href="lib/weather-map-layer-0.4.0/om-protocol.mjs">
 <link rel="modulepreload" href="lib/weather-map-layer-0.4.0/gpu.mjs">
 <link rel="modulepreload" href="lib/weather-map-layer-0.4.0/browser.mjs">
-<link rel="modulepreload" href="loader.js?v=f49977c4">
+<link rel="modulepreload" href="loader.js?v=65840c05">
 <link rel="preload" as="fetch" crossorigin href="lib/weather-map-layer-0.4.0/om_file_format.wasm">
 <style>
 /* Colours come from a surface chart: cold front blue, warm front red, occluded purple. They only
@@ -230,7 +230,7 @@ a{color:#9fc1ff}
 <div id="boot"><svg width="180" height="26" viewBox="0 0 180 26" aria-hidden="true"><path d="M0 18h90" stroke="#ff6152" stroke-width="3"/><path d="M90 18h90" stroke="#5c98ff" stroke-width="3"/><path d="M12 18a10 10 0 0 1 20 0zM48 18a10 10 0 0 1 20 0z" fill="#ff6152"/><path d="m104 18 10-13 10 13zM140 18l10-13 10 13z" fill="#5c98ff"/></svg><b>Millibar</b><p id="bootP">Getting the newest model run</p></div>
 
 <script type="module">
-import{makeLoader}from'./loader.js?v=f49977c4';
+import{makeLoader}from'./loader.js?v=65840c05';
 /* ───────── Where the data comes from ───────── */
 const S3='https://openmeteo.s3.amazonaws.com/data_spatial';           // model grids
 const NOAA='https://mapservices.weather.noaa.gov';                    // warnings, outlooks, hurricanes

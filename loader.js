@@ -20,7 +20,7 @@ const pull=(path,a,b,lane,dead)=>{const job={path,a,b,dead};job.p=new Promise((o
 
 /* ── One model file, held as the pieces read so far ── */
 class ModelFile{
-  constructor(path,size,dom){Object.assign(this,{path,size,dom,seg:[],wait:[],kids:{},open:new Set(),hi:0,used:0,bytes:0})}
+  constructor(path,size,dom,gap){Object.assign(this,{path,size,dom,gap,seg:[],wait:[],kids:{},open:new Set(),hi:0,used:0,bytes:0})}
   hit(a,n){for(const s of this.seg)if(s.a<=a&&s.a+s.u.length>=a+n)return s.u.subarray(a-s.a,a-s.a+n)}
   /* parts = the exact pieces wanted. Only those are kept, so the filler between them costs no memory. */
   async load(a,b,dead,parts){a=Math.max(0,a);b=Math.min(this.size,b);if(parts?parts.every(x=>this.hit(x.offset,x.size)):this.hit(a,b-a))return;
@@ -36,13 +36,13 @@ class ModelFile{
   isCached(a,n){return!!this.hit(a,n)}
   async getBytes(a,n){this.note(a,n);if(!this.hit(a,n)){this.missed=true;await this.load(a-1024,a+n+8192,this.dead)}return this.hit(a,n)??(await this.load(a,a+n),this.hit(a,n))}
   async collectPrefetchRanges(list){const r=list.filter(x=>!this.hit(x.offset,x.size)).sort((x,y)=>x.offset-y.offset),m=[];
-    for(const x of r){const e=x.offset+x.size,q=m.at(-1);if(q&&x.offset-q.b<GAP&&e-q.a<3e6){q.b=Math.max(q.b,e);q.l.push(x)}else m.push({a:x.offset,b:e,l:[x]})}
+    for(const x of r){const e=x.offset+x.size,q=m.at(-1);if(q&&x.offset-q.b<this.gap&&e-q.a<3e6){q.b=Math.max(q.b,e);q.l.push(x)}else m.push({a:x.offset,b:e,l:[x]})}
     return m.map(q=>()=>this.load(q.a,q.b,this.dead,q.l))}
   async close(){}
   drop(){for(const k in this.kids)this.kids[k]?.then?.(c=>c?.dispose(),()=>{});this.reader?.then(r=>r.dispose(),()=>{});this.kids={};this.open.clear();this.reader=null;this.seg=[];this.bytes=0}
 }
 
-export function makeLoader({OM,rd,metas,rules,cap}){
+export function makeLoader({OM,rd,metas,rules,cap,gap=GAP}){
   const files=new Map(),learned=new Map();let Reader=null;
   const runPath=m=>{const r=new Date(m.ref);return`data_spatial/${m.dom}/${r.getUTCFullYear()}/${p2(r.getUTCMonth()+1)}/${p2(r.getUTCDate())}/${p2(r.getUTCHours())}${p2(r.getUTCMinutes())}Z/`};
   const nameOf=t=>{const d=new Date(t);return`${d.getUTCFullYear()}-${p2(d.getUTCMonth()+1)}-${p2(d.getUTCDate())}T${p2(d.getUTCHours())}${p2(d.getUTCMinutes())}.om`};
@@ -51,7 +51,7 @@ export function makeLoader({OM,rd,metas,rules,cap}){
   async function fileOf(path){let f=files.get(path);if(f){files.delete(path);files.set(path,f);return f}
     const dom=path.split('/')[1],m=metas[dom],nm=path.split('/').pop();let size=m&&path.startsWith(runPath(m))?(await sizes(m))[nm]:0;
     if(!size){const r=await fetch(HOSTS[0]+path,{method:'HEAD'});if(!r.ok)throw Error('File not found');size=+r.headers.get('content-length')}
-    f=files.get(path);if(!f){f=new ModelFile(path,size,dom);files.set(path,f)}return f}
+    f=files.get(path);if(!f){f=new ModelFile(path,size,dom,gap);files.set(path,f)}return f}
   function trim(){let t=0;for(const f of files.values())t+=f.bytes;for(const[k,f]of files){if(t<=cap)break;if(f.hi||f.busy)continue;t-=f.bytes;f.drop();files.delete(k)}}
   /* Open a file: fetch its index in one round, then let the decoder parse it from memory. */
   async function open(f,names){const key=f.dom+'|'+names.join(),win=learned.get(key);
